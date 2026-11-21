@@ -753,8 +753,15 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay>
   }
 
   Future<void> _startCast(CastDevice device) async {
-    final uri = player.state.media.uri;
-    if (uri.isEmpty) {
+    // media_kit 1.2.x 的 PlayerState 没有 `media` getter。
+    // 当前播放的媒体需从 playlist 中按 index 获取。
+    final playlist = player.state.playlist;
+    final index = playlist.index;
+    final currentMedia = (index >= 0 && index < playlist.medias.length)
+        ? playlist.medias[index]
+        : null;
+    final uri = currentMedia?.uri;
+    if (uri == null || uri.isEmpty) {
       ToastHelper.error('无法获取当前视频地址');
       return;
     }
