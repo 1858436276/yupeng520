@@ -109,12 +109,28 @@ jobs:
           flutter build apk --release --split-per-abi
           ls -la build/app/outputs/flutter-apk/
 
-      - name: Upload APK artifacts
+      # ===== 以下为拆分后的上传步骤 =====
+      - name: Upload armeabi-v7a APK
         uses: actions/upload-artifact@v4
         with:
-          name: cloudreve4-flutter-apk
-          path: cloudreve4_flutter/build/app/outputs/flutter-apk/*.apk
+          name: apk-armeabi-v7a
+          path: cloudreve4_flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
           if-no-files-found: error
+
+      - name: Upload arm64-v8a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-arm64-v8a
+          path: cloudreve4_flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+
+      - name: Upload x86_64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-x86_64
+          path: cloudreve4_flutter/build/app/outputs/flutter-apk/app-x86_64-release.apk
+          if-no-files-found: error
+      # ===== 拆分结束 =====
 
       - name: Upload APK to Release
         if: startsWith(github.ref, 'refs/tags/v')
