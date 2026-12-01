@@ -62,7 +62,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.limo.cloudreve4_flutter"
+        applicationId = "com.pan.yupeng521.top"
         minSdk = getLocalProperty("flutter.minSdkVersion", 31)
         targetSdk = getLocalProperty("flutter.targetSdkVersion", 34)
         versionCode = flutter.versionCode
