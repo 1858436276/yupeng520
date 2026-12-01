@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -54,6 +56,9 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
   /// 已获取的视频 URL 缓存，网络不好时切换视频也能立即打开
   final Map<String, String> _urlCache = {};
 
+  /// 起播后解除缓存限制的订阅，dispose 时取消
+  StreamSubscription<bool>? _playingSub;
+
   @override
   void initState() {
     super.initState();
@@ -62,8 +67,25 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
       controller = widget.existingController!;
       player = controller.player;
     } else {
-      player = Player();
+      // 起播阶段：把 demuxer 缓存上限压到 150 KB，加快首帧
+      player = Player(
+        configuration: const PlayerConfiguration(
+          bufferSize: 150 * 1024, // 150 KiB
+        ),
+      );
       controller = VideoController(player);
+
+      // 播放一旦开始，立刻解除缓存限制，恢复自动缓冲
+      _playingSub = player.stream.playing.listen((playing) {
+        if (!playing) return;
+        Future(() async {
+          try {
+            final vc = await controller.platform.future;
+            // 'auto' 让 mpv 恢复默认自动缓存策略（起播后不限制）
+            await (vc as dynamic).setProperty('demuxer-max-bytes', 'auto');
+          } catch (_) {}
+        });
+      });
     }
     _videos = (widget.files != null && widget.files!.isNotEmpty)
         ? widget.files!
@@ -210,6 +232,7 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
 
   @override
   void dispose() {
+    _playingSub?.cancel();
     // 播放器转交小窗后由小窗负责销毁；未转交时本页负责销毁
     if (!_transferredToMini) {
       player.dispose();
