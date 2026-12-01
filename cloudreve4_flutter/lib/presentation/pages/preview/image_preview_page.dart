@@ -10,12 +10,12 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../../../data/models/file_model.dart';
 import '../../../services/cache_manager_service.dart';
 import '../../../services/file_service.dart';
 import '../../widgets/toast_helper.dart';
 
-/// 图片预览页面（大厂风格：全屏黑底、单击显隐控制栏、双指缩放、下滑关闭、旋转/保存/分享、左右切换）
 class ImagePreviewPage extends StatefulWidget {
   final FileModel file;
   final String? entityId;
@@ -44,6 +44,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   final PhotoViewController _photoController = PhotoViewController();
   late final AnimationController _zoomController;
   late Animation<double> _zoomAnimation;
+
   bool _showOverlay = true;
 
   // 旋转（90° 步进）
@@ -57,10 +58,22 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   bool _saving = false;
   bool _sharing = false;
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  // ===== 下滑关闭：用 Listener 追踪指针，不参与手势竞技场 =====
+  // 用 Set 按 pointer id 管理，避免 Cancel 丢事件后计数残留导致功能永久失效
+  final Set<int> _pointers = <int>{};
+  Offset? _downPos;          // 本次手势起点（多指时为 null）
+  Offset? _prevPos;          // 用于算瞬时速度
+  Duration _prevTime = Duration.zero;
+  Offset _lastPos = Offset.zero;
+  Duration _lastTime = Duration.zero;
+
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   FileModel get _currentFile => _images[_index];
+
   bool get _canPrev => _images.length > 1 && _index > 0;
+
   bool get _canNext => _images.length > 1 && _index < _images.length - 1;
 
   @override
@@ -70,12 +83,21 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         ? widget.files!
         : [widget.file];
     _index = widget.initialIndex.clamp(0, _images.length - 1);
+
     _zoomController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 200),
     );
     _zoomAnimation = Tween<double>(begin: 1, end: 1).animate(_zoomController);
     _zoomController.addListener(_onZoomTick);
+
+    // 一进来就全屏：先立刻调一次，确保 push 后第一时间隐藏系统栏
+    _enterFullscreen();
+    // 再在首帧后补一次，防止路由转场动画结束时系统栏被恢复
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _enterFullscreen();
+    });
+
     _loadImageUrl();
   }
 
@@ -85,10 +107,16 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     _zoomController.dispose();
     _photoController.dispose();
     if (!_isDesktop) {
-      // 恢复系统状态栏/导航栏
+      // 退出页面时恢复系统状态栏/导航栏
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     super.dispose();
+  }
+
+  // 进入沉浸式全屏（隐藏状态栏 + 导航栏，边缘滑动可临时唤出）
+  void _enterFullscreen() {
+    if (_isDesktop) return;
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
   Future<void> _loadImageUrl() async {
@@ -98,12 +126,10 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         download: false,
         entity: widget.entityId,
       );
-
       final urls = response['urls'] as List<dynamic>? ?? [];
       if (urls.isNotEmpty) {
         final urlData = urls[0] as Map<String, dynamic>;
         final url = urlData['url'] as String;
-
         if (mounted) {
           setState(() {
             _imageUrl = url;
@@ -141,6 +167,16 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     _zoomController.forward(from: 0);
   }
 
+  // 一次性重置缩放/位移/旋转，避免切换图片后残留上一张的偏移
+  void _resetTransform() {
+    _zoomController.stop();
+    _photoController.updateMultiple(
+      scale: 1.0,
+      position: Offset.zero,
+      rotation: 0,
+    );
+  }
+
   void _toggleOverlay() {
     setState(() => _showOverlay = !_showOverlay);
     if (!_isDesktop) {
@@ -150,10 +186,84 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     }
   }
 
+  // Ctrl + 滚轮缩放（Linux/Windows 桌面端）
+  void _onPointerSignal(PointerScrollEvent e) {
+    final isControlPressed =
+        HardwareKeyboard.instance.logicalKeysPressed.contains(
+              LogicalKeyboardKey.controlLeft,
+            ) ||
+            HardwareKeyboard.instance.logicalKeysPressed.contains(
+              LogicalKeyboardKey.controlRight,
+            );
+    if (!isControlPressed) return;
+    final current = _photoController.scale ?? 1.0;
+    // 上界与 PhotoView 的 maxScale（covered * 3）大致对齐；
+    // 下界收到 0.8，避免缩到 contained 以下被内部反复回弹
+    final target = (current - e.scrollDelta.dy * 0.0015).clamp(0.8, 4.0);
+    _animateScaleTo(target);
+  }
+
+  // ===== 下滑关闭：纯 Listener 方案，完全不拦截 PhotoView 的手势 =====
+  void _onPointerDown(PointerDownEvent e) {
+    _pointers.add(e.pointer);
+    if (_pointers.length == 1) {
+      // 第一根手指：记录起点
+      _downPos = e.position;
+      _prevPos = null;
+      _prevTime = e.timeStamp;
+      _lastPos = e.position;
+      _lastTime = e.timeStamp;
+    } else {
+      // 出现第二根手指（双指缩放），放弃本次下滑判定
+      _downPos = null;
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    // 滚动窗口保留最后两帧，用于计算瞬时速度
+    _prevPos = _lastPos;
+    _prevTime = _lastTime;
+    _lastPos = e.position;
+    _lastTime = e.timeStamp;
+  }
+
+  void _onPointerUp(PointerUpEvent e) {
+    _pointers.remove(e.pointer);
+    final start = _downPos;
+    if (start == null || _pointers.isNotEmpty) return;
+
+    // 放大状态下交给 PhotoView 平移，不触发关闭
+    final scale = _photoController.scale ?? 1.0;
+    if (scale > 1.05) {
+      _downPos = null;
+      return;
+    }
+
+    final dy = e.position.dy - start.dy;
+    final dx = (e.position.dx - start.dx).abs();
+
+    // 瞬时速度：用最后两帧（含抬手这一下）计算，避免「停一下再甩」被平均掉
+    double velocity = 0;
+    final dt = (_lastTime - _prevTime).inMicroseconds / 1000000.0;
+    if (dt > 0) {
+      velocity = (_lastPos.dy - (_prevPos?.dy ?? _lastPos.dy)) / dt;
+    }
+
+    // 距离足够 + 方向明确向下 + 有向下速度
+    if (dy > 120 && dy > dx * 1.5 && velocity > 300) {
+      Navigator.of(context).pop();
+    }
+    _downPos = null;
+  }
+
+  void _onPointerCancel(PointerCancelEvent e) {
+    _pointers.remove(e.pointer);
+    if (_pointers.isEmpty) _downPos = null;
+  }
+
   // 切换图片：重置缩放/旋转并重新加载
   void _jumpTo(int index) {
-    _zoomController.stop();
-    _photoController.scale = 1.0;
+    _resetTransform();
     setState(() {
       _index = index;
       _quarterTurns = 0;
@@ -170,38 +280,6 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
 
   void _goNext() {
     if (_canNext) _jumpTo(_index + 1);
-  }
-
-  // Ctrl + 滚轮缩放（Linux/Windows 桌面端）
-  void _onPointerSignal(PointerScrollEvent e) {
-    final isControlPressed =
-        HardwareKeyboard.instance.logicalKeysPressed.contains(
-          LogicalKeyboardKey.controlLeft,
-        ) ||
-        HardwareKeyboard.instance.logicalKeysPressed.contains(
-          LogicalKeyboardKey.controlRight,
-        );
-    if (!isControlPressed) return;
-    final current = _photoController.scale ?? 1.0;
-    final target = (current - e.scrollDelta.dy * 0.001).clamp(0.1, 5.0);
-    _animateScaleTo(target);
-  }
-
-  // 双击缩放：放大到 2.6x / 还原到适配屏幕
-  void _onDoubleTap() {
-    final current = _photoController.scale ?? 1.0;
-    final target = current > 1.4 ? 1.0 : 2.6;
-    _animateScaleTo(target);
-  }
-
-  // 下滑关闭（仅未缩放时响应）
-  void _onPullDown(DragEndDetails details) {
-    final scale = _photoController.scale ?? 1.0;
-    if (scale > 1.05) return;
-    final velocity = details.primaryVelocity ?? 0;
-    if (velocity > 700) {
-      Navigator.of(context).pop();
-    }
   }
 
   void _rotate() {
@@ -286,7 +364,6 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         fit: StackFit.expand,
         children: [
           _buildBody(),
-          // 上一张/下一张：跟随控制栏显隐，垂直居中于左右两侧
           if (_images.length > 1)
             IgnorePointer(
               ignoring: !_showOverlay,
@@ -427,13 +504,11 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
                 style: const TextStyle(color: Colors.white60, fontSize: 12),
               ),
             ),
-          // 旋转
           IconButton(
             icon: const Icon(Icons.rotate_right, color: Colors.white),
             tooltip: '旋转',
             onPressed: _rotate,
           ),
-          // 保存
           IconButton(
             icon: _saving
                 ? const SizedBox(
@@ -448,7 +523,6 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
             tooltip: '保存',
             onPressed: _saving ? null : _saveImage,
           ),
-          // 分享
           IconButton(
             icon: _sharing
                 ? const SizedBox(
@@ -474,7 +548,6 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         child: CircularProgressIndicator(color: Colors.white70),
       );
     }
-
     if (_errorMessage != null) {
       return Center(
         child: Column(
@@ -505,7 +578,6 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         ),
       );
     }
-
     if (_imageUrl == null) {
       return const Center(
         child: Text('无法加载图片', style: TextStyle(color: Colors.white70)),
@@ -516,29 +588,33 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
       onPointerSignal: (signal) {
         if (signal is PointerScrollEvent) _onPointerSignal(signal);
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _toggleOverlay,
-        onDoubleTap: _onDoubleTap,
-        onVerticalDragEnd: _onPullDown,
-        child: RotatedBox(
-          quarterTurns: _quarterTurns,
-          child: PhotoView(
-            controller: _photoController,
-            imageProvider: CachedNetworkImageProvider(
-              _imageUrl!,
-              cacheManager: CacheManagerService.instance.manager,
-            ),
-            minScale: PhotoViewComputedScale.contained,
-            maxScale: PhotoViewComputedScale.covered * 3,
-            initialScale: PhotoViewComputedScale.contained,
-            backgroundDecoration: const BoxDecoration(color: Colors.black),
-            loadingBuilder: (context, event) => const Center(
-              child: CircularProgressIndicator(color: Colors.white70),
-            ),
-            errorBuilder: (context, error, stackTrace) => const Center(
-              child: Icon(Icons.error_outline, size: 48, color: Colors.white54),
-            ),
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: _onPointerUp,
+      onPointerCancel: _onPointerCancel,
+      child: RotatedBox(
+        quarterTurns: _quarterTurns,
+        child: PhotoView(
+          controller: _photoController,
+          imageProvider: CachedNetworkImageProvider(
+            _imageUrl!,
+            cacheManager: CacheManagerService.instance.manager,
+          ),
+          minScale: PhotoViewComputedScale.contained,
+          maxScale: PhotoViewComputedScale.covered * 3,
+          initialScale: PhotoViewComputedScale.contained,
+          backgroundDecoration: const BoxDecoration(color: Colors.black),
+          // 黑色留白区域也能响应手势
+          gestureDetectorBehavior: HitTestBehavior.opaque,
+          // 单击：显隐控制栏
+          onTapUp: (context, details, value) => _toggleOverlay(),
+          // 手势开始即停掉程序化缩放动画，避免动画覆盖 scale
+          onScaleStart: (context, details, value) => _zoomController.stop(),
+          loadingBuilder: (context, event) => const Center(
+            child: CircularProgressIndicator(color: Colors.white70),
+          ),
+          errorBuilder: (context, error, stackTrace) => const Center(
+            child: Icon(Icons.error_outline, size: 48, color: Colors.white54),
           ),
         ),
       ),
