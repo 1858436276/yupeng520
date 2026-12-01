@@ -31,7 +31,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.pan.yupeng521.top"
+    namespace = "com.limo.cloudreve4_flutter"
     compileSdk = getLocalProperty("flutter.compileSdkVersion", 34)
     ndkVersion = flutter.ndkVersion
 
