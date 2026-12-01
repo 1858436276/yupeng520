@@ -61,8 +61,8 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   // ===== 下滑关闭：用 Listener 追踪指针，不参与手势竞技场 =====
   // 用 Set 按 pointer id 管理，避免 Cancel 丢事件后计数残留导致功能永久失效
   final Set<int> _pointers = <int>{};
-  Offset? _downPos;          // 本次手势起点（多指时为 null）
-  Offset? _prevPos;          // 用于算瞬时速度
+  Offset? _downPos; // 本次手势起点（多指时为 null）
+  Offset? _prevPos; // 用于算瞬时速度
   Duration _prevTime = Duration.zero;
   Offset _lastPos = Offset.zero;
   Duration _lastTime = Duration.zero;
@@ -196,6 +196,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
               LogicalKeyboardKey.controlRight,
             );
     if (!isControlPressed) return;
+
     final current = _photoController.scale ?? 1.0;
     // 上界与 PhotoView 的 maxScale（covered * 3）大致对齐；
     // 下界收到 0.8，避免缩到 contained 以下被内部反复回弹
@@ -205,6 +206,9 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
 
   // ===== 下滑关闭：纯 Listener 方案，完全不拦截 PhotoView 的手势 =====
   void _onPointerDown(PointerDownEvent e) {
+    // 任意手指按下立即停掉程序化缩放动画，避免动画持续覆盖 scale
+    _zoomController.stop();
+
     _pointers.add(e.pointer);
     if (_pointers.length == 1) {
       // 第一根手指：记录起点
@@ -548,6 +552,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         child: CircularProgressIndicator(color: Colors.white70),
       );
     }
+
     if (_errorMessage != null) {
       return Center(
         child: Column(
@@ -578,6 +583,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         ),
       );
     }
+
     if (_imageUrl == null) {
       return const Center(
         child: Text('无法加载图片', style: TextStyle(color: Colors.white70)),
@@ -608,8 +614,6 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
           gestureDetectorBehavior: HitTestBehavior.opaque,
           // 单击：显隐控制栏
           onTapUp: (context, details, value) => _toggleOverlay(),
-          // 手势开始即停掉程序化缩放动画，避免动画覆盖 scale
-          onScaleStart: (context, details, value) => _zoomController.stop(),
           loadingBuilder: (context, event) => const Center(
             child: CircularProgressIndicator(color: Colors.white70),
           ),
@@ -630,7 +634,8 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
       size /= 1024;
       unitIndex++;
     }
-    final text = unitIndex == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
+    final text =
+        unitIndex == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
     return '$text ${units[unitIndex]}';
   }
 }
