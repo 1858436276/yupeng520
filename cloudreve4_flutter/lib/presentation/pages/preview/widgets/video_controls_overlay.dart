@@ -99,9 +99,10 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   bool _showVerticalIndicator = false;
   Timer? _verticalIndicatorTimer;
 
-  // 拖动进度条
+  // 拖动进度条（水平滑动调进度）
   bool _dragSeeking = false;
   double _dragStartFraction = 0.0;
+  double _dragStartDx = 0.0; // 手势起点 x，用于累计位移
   Duration _dragBubblePosition = Duration.zero;
 
   // 播放/暂停中央闪光提示
@@ -274,14 +275,17 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     }
   }
 
-  void _onBack() {
+  /// 退出播放器页面：先退出全屏，再关闭页面（而不是停留在非全屏状态）
+  Future<void> _exitPlayer() async {
     if (_isFullscreen) {
-      _doExitFullscreen().then((_) {
-        if (mounted) setState(() {});
-      });
-    } else {
-      Navigator.of(context).pop();
+      await _doExitFullscreen();
     }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  void _onBack() {
+    _exitPlayer();
   }
 
   // ========== 控制栏显隐 ==========
@@ -394,13 +398,14 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     if (_isDesktop) _startMouseHoverTimer();
   }
 
-  // ========== 拖动进度（大厂风格） ==========
+  // ========== 拖动进度（水平滑动 / 拖进度条） ==========
 
   void _onDragSeekStart(DragStartDetails details) {
     final dur = player.state.duration;
     if (dur.inMilliseconds <= 0) return;
     _hideTimer?.cancel();
     _mouseHoverTimer?.cancel();
+    _dragStartDx = details.localPosition.dx; // 记录手势起点
     setState(() {
       _dragSeeking = true;
       _dragStartFraction =
@@ -416,8 +421,9 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     final dur = player.state.duration;
     final width = MediaQuery.of(context).size.width;
     if (dur.inMilliseconds <= 0 || width <= 0) return;
-    final delta = details.primaryDelta ?? 0.0;
-    final target = (_dragStartFraction + delta / width).clamp(0.0, 1.0);
+    // 用相对手势起点的累计位移，避免每帧只取单帧增量导致"只能点划"
+    final delta = (details.localPosition.dx - _dragStartDx) / width;
+    final target = (_dragStartFraction + delta).clamp(0.0, 1.0);
     final targetPos =
         Duration(milliseconds: (dur.inMilliseconds * target).round());
     setState(() {
@@ -1310,13 +1316,13 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
           tooltip: '设置',
           onPressed: _showSettingsMenu,
         ),
-        // 全屏按钮
+        // 全屏按钮：全屏状态点击直接关闭播放页，非全屏进入全屏
         IconButton(
           icon: Icon(
             _isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
             color: Colors.white,
           ),
-          onPressed: _toggleFullscreen,
+          onPressed: _isFullscreen ? _exitPlayer : _toggleFullscreen,
         ),
       ],
     );
