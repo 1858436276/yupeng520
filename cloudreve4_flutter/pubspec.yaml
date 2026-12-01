@@ -50,7 +50,7 @@ dependencies:
   easy_localization: ^3.0.3
 
   # UI组件
-  photo_view: ^0.14.0
+  photo_view: ^0.15.0
 
   # 预览功能
   flutter_cache_manager: ^3.4.1
