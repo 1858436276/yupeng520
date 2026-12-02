@@ -75,7 +75,7 @@ class QuickFunctionsSection extends StatelessWidget {
       ];
 
   static const double _spacing = 12;
-  static const double _runSpacing = 4;
+  static const double _runSpacing = 10;
   static const double _minItemWidth = 120;
 
   @override
@@ -88,7 +88,7 @@ class QuickFunctionsSection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 14),
+          padding: const EdgeInsets.only(left: 4, bottom: 12),
           child: Row(
             children: [
               Icon(LucideIcons.zap, size: 18, color: theme.colorScheme.primary),
@@ -168,23 +168,39 @@ class _QuickFunctionCardState extends State<_QuickFunctionCard> {
     final colorScheme = theme.colorScheme;
 
     return Card(
-      color: _hovered ? colorScheme.surfaceContainerHighest : null,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: _hovered 
+          ? colorScheme.primaryContainer.withValues(alpha: 0.4) 
+          : colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: _hovered 
+              ? colorScheme.primary.withValues(alpha: 0.3) 
+              : colorScheme.outlineVariant.withValues(alpha: 0.4),
+        ),
+      ),
       child: InkWell(
         onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         onHover: (v) => setState(() => _hovered = v),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              Icon(widget.icon, size: 20, color: colorScheme.primary),
+              Icon(
+                widget.icon, 
+                size: 20, 
+                color: _hovered ? colorScheme.primary : colorScheme.onSurfaceVariant,
+              ),
               const SizedBox(width: 10),
               Flexible(
                 child: Text(
                   widget.label,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w500,
-                    color: _hovered ? colorScheme.primary : null,
+                    color: _hovered ? colorScheme.primary : colorScheme.onSurface,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
