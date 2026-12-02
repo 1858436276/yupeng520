@@ -24,13 +24,8 @@ class DownloadTasksTab extends StatefulWidget {
 class _DownloadTasksTabState extends State<DownloadTasksTab> {
   static const int _pageSize = 15;
 
-  /// 进行中任务当前页码（0-based）
   int _activePage = 0;
-
-  /// 失败/取消任务当前页码（0-based）
   int _failedPage = 0;
-
-  /// 已完成任务当前页码（0-based）
   int _completedPage = 0;
 
   // ============ 分页 Stream ============
@@ -73,7 +68,6 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
 
     return Consumer<DownloadManagerProvider>(
       builder: (context, downloadManager, _) {
-        // 进行中任务走内存（waiting/downloading/archiving/paused）
         final allTasks = downloadManager.tasks;
         final activeTasks = allTasks
             .where(
@@ -118,7 +112,6 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     );
   }
 
-  /// 进行中任务分页 section（内存数据，避免大量任务全量渲染卡死）
   Widget _buildActiveSection(
     BuildContext context,
     DownloadManagerProvider downloadManager,
@@ -156,12 +149,8 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
           context: context,
           currentPage: safePage,
           totalPages: totalPages,
-          onPrev: safePage > 0
-              ? () => setState(() => _activePage--)
-              : null,
-          onNext: safePage < totalPages - 1
-              ? () => setState(() => _activePage++)
-              : null,
+          onPrev: safePage > 0 ? () => setState(() => _activePage--) : null,
+          onNext: safePage < totalPages - 1 ? () => setState(() => _activePage++) : null,
         ),
       ],
     );
@@ -188,9 +177,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
           stream: _failedTasksStream(),
           builder: (context, snapshot) {
             final entries = snapshot.data ?? const [];
-            final failedTasks = entries
-                .map((e) => DownloadTaskModel.fromEntry(e))
-                .toList();
+            final failedTasks = entries.map((e) => DownloadTaskModel.fromEntry(e)).toList();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -213,20 +200,15 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
                   (task) => DownloadProgressItem(
                     task: task,
                     onRetry: () => downloadManager.retryDownload(task.id),
-                    onDelete: () =>
-                        _confirmDeleteDownloadTask(context, task, downloadManager),
+                    onDelete: () => _confirmDeleteDownloadTask(context, task, downloadManager),
                   ),
                 ),
                 _buildPaginationControls(
                   context: context,
                   currentPage: _failedPage,
                   totalPages: totalPages,
-                  onPrev: _failedPage > 0
-                      ? () => setState(() => _failedPage--)
-                      : null,
-                  onNext: _failedPage < totalPages - 1
-                      ? () => setState(() => _failedPage++)
-                      : null,
+                  onPrev: _failedPage > 0 ? () => setState(() => _failedPage--) : null,
+                  onNext: _failedPage < totalPages - 1 ? () => setState(() => _failedPage++) : null,
                 ),
               ],
             );
@@ -247,16 +229,18 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
       builder: (context, countSnapshot) {
         final totalCount = countSnapshot.data ?? 0;
         if (totalCount == 0) {
-          // 进行中、失败都为空 + 已完成也在 loading 或为 0 -> 显示空态
           if (activeTasks.isEmpty) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    LucideIcons.download,
-                    size: 48,
-                    color: theme.hintColor.withValues(alpha: 0.4),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(LucideIcons.download, size: 48, color: theme.colorScheme.outline),
                   ),
                   const SizedBox(height: 16),
                   Text('暂无下载任务', style: TextStyle(color: theme.hintColor)),
@@ -276,9 +260,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
           stream: _completedTasksStream(),
           builder: (context, snapshot) {
             final entries = snapshot.data ?? const [];
-            final completedTasks = entries
-                .map((e) => DownloadTaskModel.fromEntry(e))
-                .toList();
+            final completedTasks = entries.map((e) => DownloadTaskModel.fromEntry(e)).toList();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -300,20 +282,15 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
                 ...completedTasks.map(
                   (task) => DownloadProgressItem(
                     task: task,
-                    onDelete: () =>
-                        _confirmDeleteDownloadTask(context, task, downloadManager),
+                    onDelete: () => _confirmDeleteDownloadTask(context, task, downloadManager),
                   ),
                 ),
                 _buildPaginationControls(
                   context: context,
                   currentPage: _completedPage,
                   totalPages: totalPages,
-                  onPrev: _completedPage > 0
-                      ? () => setState(() => _completedPage--)
-                      : null,
-                  onNext: _completedPage < totalPages - 1
-                      ? () => setState(() => _completedPage++)
-                      : null,
+                  onPrev: _completedPage > 0 ? () => setState(() => _completedPage--) : null,
+                  onNext: _completedPage < totalPages - 1 ? () => setState(() => _completedPage++) : null,
                 ),
               ],
             );
@@ -323,7 +300,6 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     );
   }
 
-  /// 分页控件：[上一页] 第 X/Y 页 [下一页]
   Widget _buildPaginationControls({
     required BuildContext context,
     required int currentPage,
@@ -335,7 +311,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
 
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -343,24 +319,31 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
             icon: const Icon(Icons.chevron_left, size: 20),
             onPressed: onPrev,
             tooltip: '上一页',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            style: IconButton.styleFrom(
+              backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(36, 36),
+            ),
             color: onPrev == null ? theme.disabledColor : theme.colorScheme.primary,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 16),
           Text(
             '第 ${currentPage + 1} / $totalPages 页',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.hintColor,
+              fontWeight: FontWeight.w500,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 16),
           IconButton(
             icon: const Icon(Icons.chevron_right, size: 20),
             onPressed: onNext,
             tooltip: '下一页',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            style: IconButton.styleFrom(
+              backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(36, 36),
+            ),
             color: onNext == null ? theme.disabledColor : theme.colorScheme.primary,
           ),
         ],
@@ -375,9 +358,9 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     DownloadManagerProvider downloadManager,
     List<DownloadTaskModel> activeTasks,
   ) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
-    // 对 active 任务分页，避免大量 DataRow 全量渲染卡死 DataTable
     final activeTotal = activeTasks.length;
     final activeTotalPages = activeTotal == 0 ? 0 : (activeTotal / _pageSize).ceil();
     if (activeTotalPages > 0 && _activePage >= activeTotalPages) {
@@ -398,7 +381,6 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          // 失败任务的清除按钮
           StreamBuilder<int>(
             stream: _failedTasksCountStream(),
             builder: (context, snapshot) {
@@ -422,10 +404,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
                     ),
                     style: TextButton.styleFrom(
                       foregroundColor: colorScheme.error,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -434,7 +413,6 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
               );
             },
           ),
-          // 已完成任务的清除按钮（仅在失败任务为空时显示）
           StreamBuilder<int>(
             stream: _failedTasksCountStream(),
             builder: (context, failedSnapshot) {
@@ -463,10 +441,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
                         ),
                         style: TextButton.styleFrom(
                           foregroundColor: colorScheme.error,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
@@ -480,25 +455,28 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
           SizedBox(
             width: double.infinity,
             child: Card(
+              elevation: 0,
               margin: EdgeInsets.zero,
+              color: colorScheme.surface,
               clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                  width: 1,
+                ),
+              ),
               child: _buildTasksDataTable(context, downloadManager, pagedActiveTasks),
             ),
           ),
-          // 进行中任务分页控件
           if (activeTotalPages > 1)
             _buildPaginationControls(
               context: context,
               currentPage: activeSafePage,
               totalPages: activeTotalPages,
-              onPrev: activeSafePage > 0
-                  ? () => setState(() => _activePage--)
-                  : null,
-              onNext: activeSafePage < activeTotalPages - 1
-                  ? () => setState(() => _activePage++)
-                  : null,
+              onPrev: activeSafePage > 0 ? () => setState(() => _activePage--) : null,
+              onNext: activeSafePage < activeTotalPages - 1 ? () => setState(() => _activePage++) : null,
             ),
-          // 已完成任务分页控件
           StreamBuilder<int>(
             stream: _completedTasksCountStream(),
             builder: (context, snapshot) {
@@ -509,12 +487,8 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
                 context: context,
                 currentPage: _completedPage,
                 totalPages: totalPages,
-                onPrev: _completedPage > 0
-                    ? () => setState(() => _completedPage--)
-                    : null,
-                onNext: _completedPage < totalPages - 1
-                    ? () => setState(() => _completedPage++)
-                    : null,
+                onPrev: _completedPage > 0 ? () => setState(() => _completedPage--) : null,
+                onNext: _completedPage < totalPages - 1 ? () => setState(() => _completedPage++) : null,
               );
             },
           ),
@@ -528,6 +502,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     DownloadManagerProvider downloadManager,
     List<DownloadTaskModel> activeTasks,
   ) {
+    final theme = Theme.of(context);
     return StreamBuilder<List<DownloadTaskEntry>>(
       stream: _failedTasksStream(),
       builder: (context, failedSnapshot) {
@@ -551,27 +526,26 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
               return SizedBox(
                 height: 200,
                 child: Center(
-                  child: Text('暂无下载任务',
-                      style: TextStyle(color: Theme.of(context).hintColor)),
+                  child: Text('暂无下载任务', style: TextStyle(color: theme.hintColor)),
                 ),
               );
             }
 
             return DataTable(
               headingRowColor: WidgetStateProperty.all(
-                  Theme.of(context).colorScheme.surfaceContainerHighest),
+                  theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)),
+              horizontalMargin: 20,
               columnSpacing: 24,
               columns: const [
-                DataColumn(label: Text('名称')),
-                DataColumn(label: Text('状态')),
-                DataColumn(label: Text('进度')),
-                DataColumn(label: Text('大小')),
-                DataColumn(label: Text('速度/完成时间')),
-                DataColumn(label: Text('操作')),
+                DataColumn(label: Text('名称', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('状态', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('进度', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('大小', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('速度/完成时间', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
               ],
               rows: sortedTasks
-                  .map((task) =>
-                      _buildDownloadDataRow(context, task, downloadManager))
+                  .map((task) => _buildDownloadDataRow(context, task, downloadManager))
                   .toList(),
             );
           },
@@ -641,16 +615,13 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
                     SizedBox(
                       width: 80,
                       child: LinearProgressIndicator(
-                        value:
-                            task.status == DownloadStatus.paused ||
+                        value: task.status == DownloadStatus.paused ||
                                 task.status == DownloadStatus.archiving ||
                                 task.fileSize <= 0
                             ? null
                             : task.progress,
                         backgroundColor: colorScheme.surfaceContainerHighest,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          colorScheme.primary,
-                        ),
+                        valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -670,8 +641,8 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
             task.fileSize > 0
                 ? DownloadService.getReadableFileSize(task.fileSize)
                 : task.downloadedBytes > 0
-                ? '${DownloadService.getReadableFileSize(task.downloadedBytes)} / 未知'
-                : '未知大小',
+                    ? '${DownloadService.getReadableFileSize(task.downloadedBytes)} / 未知'
+                    : '未知大小',
             style: const TextStyle(fontSize: 13),
           ),
         ),
@@ -777,8 +748,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
           ),
           IconButton(
             icon: Icon(Icons.delete, size: 18, color: errorColor),
-            onPressed: () =>
-                _confirmDeleteDownloadTask(context, task, downloadManager),
+            onPressed: () => _confirmDeleteDownloadTask(context, task, downloadManager),
             tooltip: '删除',
           ),
         ];
@@ -798,8 +768,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
             ),
           IconButton(
             icon: Icon(Icons.delete_outline, size: 18, color: errorColor),
-            onPressed: () =>
-                _confirmDeleteDownloadTask(context, task, downloadManager),
+            onPressed: () => _confirmDeleteDownloadTask(context, task, downloadManager),
             tooltip: '删除',
           ),
         ];
@@ -808,10 +777,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     }
   }
 
-  IconData _getStatusIcon(
-    DownloadStatus status, {
-    bool waitingForWifi = false,
-  }) {
+  IconData _getStatusIcon(DownloadStatus status, {bool waitingForWifi = false}) {
     switch (status) {
       case DownloadStatus.waiting:
         return waitingForWifi ? LucideIcons.wifi : LucideIcons.clock;
@@ -853,15 +819,10 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     }
   }
 
-  Future<void> _openDownloadedFile(
-    BuildContext context,
-    DownloadTaskModel task,
-  ) async {
+  Future<void> _openDownloadedFile(BuildContext context, DownloadTaskModel task) async {
     final file = File(task.savePath);
     if (!await file.exists()) {
-      if (context.mounted) {
-        ToastHelper.error('文件不存在：${task.fileName}');
-      }
+      if (context.mounted) ToastHelper.error('文件不存在：${task.fileName}');
       return;
     }
 
@@ -877,22 +838,15 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
         AppLogger.d('成功打开文件：${task.fileName}');
       } else {
         if (context.mounted) {
-          ToastHelper.error(
-            '无法打开文件：${task.fileName} 错误信息: ${openResult.message}',
-          );
+          ToastHelper.error('无法打开文件：${task.fileName} 错误信息: ${openResult.message}');
         }
       }
     } catch (e) {
-      if (context.mounted) {
-        ToastHelper.error('打开文件失败：$e');
-      }
+      if (context.mounted) ToastHelper.error('打开文件失败：$e');
     }
   }
 
-  Future<void> _openFileFolder(
-    BuildContext context,
-    DownloadTaskModel task,
-  ) async {
+  Future<void> _openFileFolder(BuildContext context, DownloadTaskModel task) async {
     try {
       final dir = File(task.savePath).parent.path;
       final result = await OpenFile.open(dir);
@@ -900,9 +854,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
         ToastHelper.error('无法打开文件夹：${result.message}');
       }
     } catch (e) {
-      if (context.mounted) {
-        ToastHelper.error('打开文件夹失败：$e');
-      }
+      if (context.mounted) ToastHelper.error('打开文件夹失败：$e');
     }
   }
 
@@ -915,7 +867,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
   }) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Row(
         children: [
           Text(
@@ -933,10 +885,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
               onPressed: onAction,
               style: TextButton.styleFrom(
                 foregroundColor: theme.colorScheme.error,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
@@ -955,6 +904,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('清除$label'),
         content: Text('确定要清除 $count 个$label的任务吗？'),
         actions: [
@@ -966,6 +916,8 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('清除'),
           ),
@@ -986,6 +938,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Text('删除下载任务'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -993,26 +946,17 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
             children: [
               const Text('确定要删除该任务吗？'),
               const SizedBox(height: 8),
-              Text(
-                task.fileName,
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
+              Text(task.fileName, style: const TextStyle(fontWeight: FontWeight.w500)),
               const SizedBox(height: 4),
-              Text(
-                '下载时间: ${_formatDateTime(task.createdAt)}',
-                style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
-              ),
-              Text(
-                '文件大小: ${date_utils.DateUtils.formatFileSize(task.fileSize)}',
-                style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
-              ),
+              Text('下载时间: ${_formatDateTime(task.createdAt)}',
+                  style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
+              Text('文件大小: ${date_utils.DateUtils.formatFileSize(task.fileSize)}',
+                  style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor)),
               if (task.savePath.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 CheckboxListTile(
                   value: deleteLocalFile,
-                  onChanged: (value) => setState(
-                    () => deleteLocalFile = value ?? false,
-                  ),
+                  onChanged: (value) => setState(() => deleteLocalFile = value ?? false),
                   controlAffinity: ListTileControlAffinity.leading,
                   contentPadding: EdgeInsets.zero,
                   dense: true,
@@ -1021,10 +965,7 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
                     task.savePath,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(ctx).hintColor,
-                    ),
+                    style: TextStyle(fontSize: 12, color: Theme.of(ctx).hintColor),
                   ),
                 ),
               ],
@@ -1039,6 +980,8 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
               onPressed: () => Navigator.of(ctx).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               ),
               child: const Text('删除'),
             ),

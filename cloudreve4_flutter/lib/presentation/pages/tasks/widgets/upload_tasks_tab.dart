@@ -18,20 +18,14 @@ class UploadTasksTab extends StatefulWidget {
 class _UploadTasksTabState extends State<UploadTasksTab> {
   static const int _pageSize = 15;
 
-  /// 进行中任务当前页码（0-based）
   int _activePage = 0;
-
-  /// 失败/取消任务当前页码（0-based）
   int _failedPage = 0;
-
-  /// 已完成任务当前页码（0-based）
   int _completedPage = 0;
 
   @override
   Widget build(BuildContext context) {
     return Consumer<UploadManagerProvider>(
       builder: (context, uploadManager, _) {
-        // 进行中任务（waiting/uploading/paused）走内存，实时更新进度
         final activeTasks = uploadManager.activeTasks;
 
         return LayoutBuilder(
@@ -95,20 +89,13 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
     return ListView(
       padding: const EdgeInsets.only(top: 8, bottom: 80),
       children: [
-        // 进行中任务分页 section（内存数据，避免 1000 个 Widget 全量渲染卡死）
         _buildActiveSection(context, uploadManager, activeTasks),
-        // 失败任务分页 section
         _buildFailedSection(context, uploadManager, activeTasks, theme),
-        // 已完成任务分页 section
         _buildCompletedSection(context, uploadManager, activeTasks, theme),
       ],
     );
   }
 
-  /// 进行中任务分页 section
-  ///
-  /// active 任务在内存里（UploadService._tasks），不走数据库 Stream。
-  /// 文件夹上传可能产生上千个 waiting 任务，全量渲染会卡死 UI，所以也分页。
   Widget _buildActiveSection(
     BuildContext context,
     UploadManagerProvider uploadManager,
@@ -118,7 +105,6 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
 
     final totalCount = activeTasks.length;
     final totalPages = (totalCount / _pageSize).ceil();
-    // 当前页越界（任务完成后总数减少），回退到最后一页
     if (_activePage >= totalPages) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -145,12 +131,8 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
           context: context,
           currentPage: safePage,
           totalPages: totalPages,
-          onPrev: safePage > 0
-              ? () => setState(() => _activePage--)
-              : null,
-          onNext: safePage < totalPages - 1
-              ? () => setState(() => _activePage++)
-              : null,
+          onPrev: safePage > 0 ? () => setState(() => _activePage--) : null,
+          onNext: safePage < totalPages - 1 ? () => setState(() => _activePage++) : null,
         ),
       ],
     );
@@ -166,10 +148,8 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
       stream: _failedTasksCountStream(),
       builder: (context, countSnapshot) {
         final totalCount = countSnapshot.data ?? 0;
-        // 总数变化导致当前页超出范围时回退
         if (totalCount == 0) return const SizedBox.shrink();
         final totalPages = (totalCount / _pageSize).ceil();
-        // 当前页越界（例如清除任务后），回退到最后一页
         if (_failedPage >= totalPages) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) setState(() => _failedPage = (totalPages - 1).clamp(0, totalPages - 1));
@@ -179,9 +159,7 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
           stream: _failedTasksStream(),
           builder: (context, snapshot) {
             final entries = snapshot.data ?? const [];
-            final failedTasks = entries
-                .map((e) => UploadTaskModel.fromEntry(e))
-                .toList();
+            final failedTasks = entries.map((e) => UploadTaskModel.fromEntry(e)).toList();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -201,12 +179,8 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
                   context: context,
                   currentPage: _failedPage,
                   totalPages: totalPages,
-                  onPrev: _failedPage > 0
-                      ? () => setState(() => _failedPage--)
-                      : null,
-                  onNext: _failedPage < totalPages - 1
-                      ? () => setState(() => _failedPage++)
-                      : null,
+                  onPrev: _failedPage > 0 ? () => setState(() => _failedPage--) : null,
+                  onNext: _failedPage < totalPages - 1 ? () => setState(() => _failedPage++) : null,
                 ),
               ],
             );
@@ -227,15 +201,19 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
       builder: (context, countSnapshot) {
         final totalCount = countSnapshot.data ?? 0;
         if (totalCount == 0) {
-          // 失败和已完成都为空且进行中也空 -> 显示空态
-          if (activeTasks.isEmpty &&
-              !snapshotHasData(countSnapshot)) {
+          if (activeTasks.isEmpty && !snapshotHasData(countSnapshot)) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(LucideIcons.upload, size: 48,
-                      color: theme.hintColor.withValues(alpha: 0.4)),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(LucideIcons.upload, size: 48, color: theme.colorScheme.outline),
+                  ),
                   const SizedBox(height: 16),
                   Text('暂无上传任务', style: TextStyle(color: theme.hintColor)),
                 ],
@@ -254,9 +232,7 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
           stream: _completedTasksStream(),
           builder: (context, snapshot) {
             final entries = snapshot.data ?? const [];
-            final completedTasks = entries
-                .map((e) => UploadTaskModel.fromEntry(e))
-                .toList();
+            final completedTasks = entries.map((e) => UploadTaskModel.fromEntry(e)).toList();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -276,12 +252,8 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
                   context: context,
                   currentPage: _completedPage,
                   totalPages: totalPages,
-                  onPrev: _completedPage > 0
-                      ? () => setState(() => _completedPage--)
-                      : null,
-                  onNext: _completedPage < totalPages - 1
-                      ? () => setState(() => _completedPage++)
-                      : null,
+                  onPrev: _completedPage > 0 ? () => setState(() => _completedPage--) : null,
+                  onNext: _completedPage < totalPages - 1 ? () => setState(() => _completedPage++) : null,
                 ),
               ],
             );
@@ -293,7 +265,6 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
 
   bool snapshotHasData(AsyncSnapshot<int> snapshot) => snapshot.hasData;
 
-  /// 分页控件：[上一页] 第 X/Y 页 [下一页]
   Widget _buildPaginationControls({
     required BuildContext context,
     required int currentPage,
@@ -301,12 +272,11 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
     VoidCallback? onPrev,
     VoidCallback? onNext,
   }) {
-    // 只有一页时不显示分页控件
     if (totalPages <= 1) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -314,24 +284,31 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
             icon: const Icon(Icons.chevron_left, size: 20),
             onPressed: onPrev,
             tooltip: '上一页',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            style: IconButton.styleFrom(
+              backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(36, 36),
+            ),
             color: onPrev == null ? theme.disabledColor : theme.colorScheme.primary,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 16),
           Text(
             '第 ${currentPage + 1} / $totalPages 页',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.hintColor,
+              fontWeight: FontWeight.w500,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 16),
           IconButton(
             icon: const Icon(Icons.chevron_right, size: 20),
             onPressed: onNext,
             tooltip: '下一页',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            style: IconButton.styleFrom(
+              backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(36, 36),
+            ),
             color: onNext == null ? theme.disabledColor : theme.colorScheme.primary,
           ),
         ],
@@ -348,7 +325,6 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
   ) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    // 对 active 任务分页，避免 1000 个 DataRow 全量渲染卡死 DataTable
     final activeTotal = activeTasks.length;
     final activeTotalPages = activeTotal == 0 ? 0 : (activeTotal / _pageSize).ceil();
     if (activeTotalPages > 0 && _activePage >= activeTotalPages) {
@@ -369,7 +345,6 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          // 失败任务的清除按钮
           StreamBuilder<int>(
             stream: _failedTasksCountStream(),
             builder: (context, snapshot) {
@@ -397,7 +372,6 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
               );
             },
           ),
-          // 已完成任务的清除按钮（仅在失败任务为空时显示）
           StreamBuilder<int>(
             stream: _failedTasksCountStream(),
             builder: (context, failedSnapshot) {
@@ -435,25 +409,28 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
           SizedBox(
             width: double.infinity,
             child: Card(
+              elevation: 0,
               margin: EdgeInsets.zero,
+              color: colorScheme.surface,
               clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                  width: 1,
+                ),
+              ),
               child: _buildTasksDataTable(context, uploadManager, pagedActiveTasks),
             ),
           ),
-          // 进行中任务分页控件
           if (activeTotalPages > 1)
             _buildPaginationControls(
               context: context,
               currentPage: activeSafePage,
               totalPages: activeTotalPages,
-              onPrev: activeSafePage > 0
-                  ? () => setState(() => _activePage--)
-                  : null,
-              onNext: activeSafePage < activeTotalPages - 1
-                  ? () => setState(() => _activePage++)
-                  : null,
+              onPrev: activeSafePage > 0 ? () => setState(() => _activePage--) : null,
+              onNext: activeSafePage < activeTotalPages - 1 ? () => setState(() => _activePage++) : null,
             ),
-          // 已完成任务分页控件
           StreamBuilder<int>(
             stream: _completedTasksCountStream(),
             builder: (context, snapshot) {
@@ -464,12 +441,8 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
                 context: context,
                 currentPage: _completedPage,
                 totalPages: totalPages,
-                onPrev: _completedPage > 0
-                    ? () => setState(() => _completedPage--)
-                    : null,
-                onNext: _completedPage < totalPages - 1
-                    ? () => setState(() => _completedPage++)
-                    : null,
+                onPrev: _completedPage > 0 ? () => setState(() => _completedPage--) : null,
+                onNext: _completedPage < totalPages - 1 ? () => setState(() => _completedPage++) : null,
               );
             },
           ),
@@ -478,12 +451,12 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
     );
   }
 
-  /// 桌面端 DataTable：进行中任务来自内存，失败/已完成任务来自 Stream（当前页）
   Widget _buildTasksDataTable(
     BuildContext context,
     UploadManagerProvider uploadManager,
     List<UploadTaskModel> activeTasks,
   ) {
+    final theme = Theme.of(context);
     return StreamBuilder<List<UploadTaskEntry>>(
       stream: _failedTasksStream(),
       builder: (context, failedSnapshot) {
@@ -507,23 +480,23 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
               return SizedBox(
                 height: 200,
                 child: Center(
-                  child: Text('暂无上传任务',
-                      style: TextStyle(color: Theme.of(context).hintColor)),
+                  child: Text('暂无上传任务', style: TextStyle(color: theme.hintColor)),
                 ),
               );
             }
 
             return DataTable(
               headingRowColor: WidgetStateProperty.all(
-                  Theme.of(context).colorScheme.surfaceContainerHighest),
+                  theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)),
+              horizontalMargin: 20,
               columnSpacing: 24,
               columns: const [
-                DataColumn(label: Text('名称')),
-                DataColumn(label: Text('状态')),
-                DataColumn(label: Text('进度')),
-                DataColumn(label: Text('大小')),
-                DataColumn(label: Text('速度/完成时间')),
-                DataColumn(label: Text('操作')),
+                DataColumn(label: Text('名称', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('状态', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('进度', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('大小', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('速度/完成时间', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
               ],
               rows: sortedTasks
                   .map((task) => _buildUploadDataRow(context, task, uploadManager))
@@ -613,9 +586,7 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
                 : task.speedText,
             style: TextStyle(
               fontSize: 13,
-              color: task.status == UploadStatus.completed
-                  ? null
-                  : colorScheme.primary,
+              color: task.status == UploadStatus.completed ? null : colorScheme.primary,
             ),
           ),
         ),
@@ -741,7 +712,7 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
   }) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Row(
         children: [
           Text(
@@ -773,6 +744,7 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text('清除$label'),
         content: Text('确定要清除 $count 个$label的任务吗？'),
         actions: [
@@ -782,7 +754,11 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('清除'),
           ),
         ],
@@ -799,6 +775,7 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('删除上传任务'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -819,7 +796,11 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('删除'),
           ),
         ],
