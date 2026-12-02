@@ -171,6 +171,7 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
 
   double _bottomListPadding(BuildContext context) {
     final safeBottom = MediaQuery.of(context).padding.bottom;
+    // 二级页面没有悬浮 Dock，但底部有多选工具栏，这里留出充足的安全区
     return safeBottom + (_hasSelection ? 112.0 : 96.0);
   }
 
@@ -355,6 +356,7 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return PopScope(
       canPop: !_hasSelection,
       onPopInvokedWithResult: (didPop, result) {
@@ -363,9 +365,11 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
         }
       },
       child: Scaffold(
+        backgroundColor: theme.colorScheme.surface,
         appBar: _buildAppBar(context),
         body: RefreshIndicator(
           onRefresh: _refresh,
+          color: theme.colorScheme.primary,
           child: _buildBody(context),
         ),
         bottomNavigationBar: _buildSelectionBottomBar(context),
@@ -391,12 +395,14 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
             onPressed: _selectAllVisible,
             child: const Text('全选'),
           ),
+          const SizedBox(width: 8),
         ],
       );
     }
 
     return AppBar(
       title: Text(args.title),
+      centerTitle: false,
       actions: [
         _buildSortMenu(),
         IconButton(
@@ -404,6 +410,7 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
           tooltip: '刷新',
           onPressed: _refresh,
         ),
+        const SizedBox(width: 8),
       ],
     );
   }
@@ -478,6 +485,8 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
   }
 
   Widget _buildBody(BuildContext context) {
+    final theme = Theme.of(context);
+
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -487,26 +496,39 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           SizedBox(height: MediaQuery.sizeOf(context).height * 0.25),
-          Icon(
-            LucideIcons.alertTriangle,
-            size: 48,
-            color: Theme.of(context).colorScheme.error,
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.error.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                LucideIcons.alertTriangle,
+                size: 56,
+                color: theme.colorScheme.error,
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 32),
             child: Text(
               _errorMessage!,
               textAlign: TextAlign.center,
-              style: TextStyle(color: Theme.of(context).hintColor),
+              style: TextStyle(color: theme.hintColor),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           Center(
             child: FilledButton.icon(
               onPressed: _refresh,
               icon: const Icon(LucideIcons.refreshCw, size: 16),
               label: const Text('重试'),
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+              ),
             ),
           ),
         ],
@@ -518,16 +540,25 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           SizedBox(height: MediaQuery.sizeOf(context).height * 0.25),
-          Icon(
-            widget.args.icon,
-            size: 52,
-            color: widget.args.color,
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                widget.args.icon,
+                size: 56,
+                color: widget.args.color,
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Center(
             child: Text(
               '没有找到${widget.args.title}',
-              style: TextStyle(color: Theme.of(context).hintColor),
+              style: TextStyle(color: theme.hintColor, fontSize: 16),
             ),
           ),
         ],
@@ -611,6 +642,9 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
               Center(
                 child: OutlinedButton.icon(
                   onPressed: () => _loadFiles(refresh: false),
+                  style: OutlinedButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  ),
                   icon: const Icon(LucideIcons.chevronsDown, size: 16),
                   label: const Text('加载更多'),
                 ),
@@ -627,13 +661,13 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
     final color = widget.args.color;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: color.withValues(
           alpha: theme.brightness == Brightness.dark ? 0.14 : 0.10,
         ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.20)),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
       ),
       child: Row(
         children: [
@@ -781,10 +815,12 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
     List<FileModel> selectedFiles,
   ) async {
     if (selectedFiles.isEmpty) return;
+    final theme = Theme.of(context);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('删除确认'),
         content: Text('确定删除这 ${selectedFiles.length} 个文件吗？'),
         actions: [
@@ -795,7 +831,9 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('删除'),
           ),
@@ -824,19 +862,27 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
   }
 
   Future<void> _renameFile(BuildContext context, FileModel file) async {
+    final theme = Theme.of(context);
     final controller = TextEditingController(text: file.name);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('重命名'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
-            labelText: '新名称',
-            prefixIcon: Icon(LucideIcons.edit3, size: 20),
-          ),
           autofocus: true,
+          decoration: InputDecoration(
+            labelText: '新名称',
+            prefixIcon: const Icon(LucideIcons.edit3, size: 20),
+            filled: true,
+            fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
           onSubmitted: (_) => Navigator.of(dialogContext).pop(true),
         ),
         actions: [
@@ -846,6 +892,9 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('确定'),
           ),
         ],
@@ -882,12 +931,27 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
   }
 
   void _showSelectionMore(BuildContext context, FileModel file) {
+    final theme = Theme.of(context);
     showModalBottomSheet<void>(
       context: context,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
             ListTile(
               leading: const Icon(Icons.edit),
               title: const Text('重命名'),
@@ -929,6 +993,7 @@ class _CategoryFilesPageState extends State<CategoryFilesPage>
                   );
                 },
               ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -1208,7 +1273,7 @@ class _CategoryFileTileState extends State<_CategoryFileTile> {
 
     final borderColor = widget.isSelected
         ? theme.colorScheme.primary
-        : theme.dividerColor.withValues(alpha: 0.12);
+        : theme.colorScheme.outlineVariant.withValues(alpha: 0.4); // 统一极细边框
 
     final showSelectionCircle = widget.selectionMode || widget.isSelected || _hovering;
 
@@ -1221,8 +1286,8 @@ class _CategoryFileTileState extends State<_CategoryFileTile> {
         curve: Curves.easeOutCubic,
         scale: widget.isSelected ? 0.985 : 1.0,
         child: Material(
-          color: theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(16), // 统一 16 圆角
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: widget.onTap,
@@ -1269,7 +1334,7 @@ class _CategoryFileTileState extends State<_CategoryFileTile> {
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1281,7 +1346,7 @@ class _CategoryFileTileState extends State<_CategoryFileTile> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 4),
                           Text(
                             '${FileTypeUtils.getFileTypeDescription(widget.file.name)} · ${date_utils.DateUtils.formatFileSize(widget.file.size)}',
                             maxLines: 1,
@@ -1301,21 +1366,12 @@ class _CategoryFileTileState extends State<_CategoryFileTile> {
                       duration: const Duration(milliseconds: 150),
                       curve: Curves.easeOutCubic,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(
                           color: borderColor,
-                          width: widget.isSelected ? 2.2 : 1,
+                          width: widget.isSelected ? 2.0 : 1.0,
                         ),
-                        boxShadow: widget.isSelected
-                            ? [
-                                BoxShadow(
-                                  color: theme.colorScheme.primary
-                                      .withValues(alpha: 0.12),
-                                  blurRadius: 10,
-                                  spreadRadius: 0.5,
-                                ),
-                              ]
-                            : const [],
+                        // 移除了选中时的 BoxShadow 发光效果，保持扁平化
                       ),
                     ),
                   ),
@@ -1414,7 +1470,7 @@ class _SelectionCircle extends StatelessWidget {
             border: Border.all(
               color: selected
                   ? colorScheme.primary
-                  : colorScheme.outline.withValues(alpha: 0.42),
+                  : colorScheme.outlineVariant.withValues(alpha: 0.6),
               width: 1.0,
             ),
             boxShadow: [
@@ -1456,11 +1512,11 @@ class _TypeBadge extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 6 : 7,
+          horizontal: compact ? 6 : 8,
           vertical: 4,
         ),
         child: Row(
