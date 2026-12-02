@@ -43,7 +43,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
   bool _busySave = false;
   bool _busyBatchSave = false;
 
-  // 分页状态：兼容 cursor（next_token）与 offset（page/total_items）两种模式
   String? _nextPageToken;
   int _currentPage = 0;
   int _totalItems = 0;
@@ -51,7 +50,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
   bool _hasMoreFiles = false;
   bool _loadingMoreFiles = false;
 
-  // 多选批量转存
   bool _selecting = false;
   final Set<String> _selected = <String>{};
 
@@ -114,8 +112,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
 
     if (!mounted) return;
 
-    // 密码鉴权：弹对话框输入密码直到 unlocked / 用户取消
-    // 弹窗期间停掉背景的加载动画，避免进度条 / 刷新指示器在背后转。
     if (info.passwordProtected == true && !info.unlocked) {
       setState(() {
         _loadingInfo = false;
@@ -127,7 +123,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
       );
       if (!mounted) return;
       if (entered == null) {
-        // 用户取消 → 退出页面
         if (Navigator.of(context).canPop()) {
           Navigator.of(context).pop();
         }
@@ -169,7 +164,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     }
   }
 
-  /// 弹出密码输入对话框。返回 null 表示用户取消。
   Future<String?> _promptPasswordDialog({bool retry = false}) {
     return showDialog<String?>(
       context: context,
@@ -223,7 +217,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     }
   }
 
-  /// 继续加载下一页分享目录文件。
   Future<void> _loadMoreFolderFiles() async {
     final uri = _currentUri;
     if (uri == null || _loadingMoreFiles || !_hasMoreFiles || _loadingFiles) {
@@ -235,7 +228,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     });
 
     try {
-      // offset 模式无 next_token：翻页用 page；cursor 模式用 nextPageToken。
       final result = await ShareLinkService.instance.listSharedFiles(
         context: _context,
         uri: uri,
@@ -315,7 +307,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
-  /// 下载（同源/异源均直接走预签名 URL，绕过 token 鉴权）
   Future<void> _download({
     required String fileName,
     required int fileSize,
@@ -367,7 +358,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     }
   }
 
-  /// 转存（仅同源）
   Future<void> _saveToCloud({
     required String name,
     String? candidateUri,
@@ -408,8 +398,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     }
   }
 
-  /// 目录级别「转存」：同源先把当前目录全部文件加载完，再分批批量转存，
-  /// 避免只转存当前已加载的分页部分；异源走打包 + 离线下载。
   Future<void> _saveFolderContents({
     required String name,
     String? candidateUri,
@@ -428,7 +416,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     setState(() => _busyBatchSave = true);
 
     try {
-      // 自动加载全部剩余页，确保「全部转存」而不只是当前已加载部分。
       var guard = 0;
       while (_hasMoreFiles &&
           (_totalItems == null || _files.length < _totalItems!) &&
@@ -446,7 +433,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
         if (mounted) ToastHelper.warning('当前目录为空，没有可转存的内容');
         return;
       }
-      // 分批转存，避免单次请求 uri 过多被服务端拒绝。
       const batch = 150;
       var done = 0;
       for (var i = 0; i < uris.length; i += batch) {
@@ -468,7 +454,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     }
   }
 
-  /// 批量转存选中的文件/子目录。
   Future<void> _saveSelectedToCloud() async {
     if (_selected.isEmpty) return;
     final uris = _files
@@ -479,7 +464,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     await _saveUrisToCloud(uris: uris);
   }
 
-  /// 把一组分享 URI 转存到用户选择的目录。
   Future<void> _saveUrisToCloud({required List<String> uris}) async {
     if (_busyBatchSave || _busySave) return;
     final destination = await _pickDestination();
@@ -506,7 +490,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     }
   }
 
-  /// 核心转存请求：POST /file/move（copy=true）。
   Future<void> _transferUris(List<String> uris, String destination) async {
     await ShareLinkService.instance.saveSharedFiles(
       context: _context,
@@ -553,9 +536,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     });
   }
 
-  /// 异源场景：弹确认对话框 → 拿下载链接 → 跳离线下载页自动弹新建框
-  ///
-  /// 目录场景下必须走 archive 打包，否则后端无法为目录生成下载链接（40081）。
   Future<void> _confirmCrossOriginAndJump({
     required String name,
     String? candidateUri,
@@ -564,6 +544,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
           isFolder ? '异源文件夹转存需先打包' : '异源分享不支持直接转存',
         ),
@@ -581,6 +562,9 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('前往离线下载'),
           ),
         ],
@@ -620,6 +604,9 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (context) {
         return Padding(
           padding: EdgeInsets.only(
@@ -682,14 +669,20 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
     return PopScope(
       canPop: _crumbs.length <= 1,
       onPopInvokedWithResult: (didPop, _) async {
         if (!didPop) await _handleBack();
       },
       child: Scaffold(
+        backgroundColor: theme.colorScheme.surface,
         appBar: AppBar(
-          title: Text(_selecting ? '已选择 ${_selected.length} 项' : '文件分享'),
+          title: Text(_selecting ? '已选择 ${_selected.length} 项' : '文件分享', style: const TextStyle(fontWeight: FontWeight.w600)),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
           actions: [
             if (_selecting) ...[
               TextButton(
@@ -730,18 +723,20 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                 icon: const Icon(Icons.refresh),
                 onPressed: _refresh,
               ),
+              const SizedBox(width: 8),
             ],
           ],
         ),
         body: RefreshIndicator(
           onRefresh: _refresh,
+          color: theme.colorScheme.primary,
           child: ListView(
             controller: _folderScrollController,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
               _buildInfoCard(),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               _buildBody(),
             ],
           ),
@@ -755,21 +750,31 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     final info = _info;
     return Card(
       elevation: 0,
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_loadingInfo && info == null)
-              const LinearProgressIndicator()
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: const LinearProgressIndicator(minHeight: 4),
+              )
             else if (info != null)
               _buildOwnerRow(info)
             else
               _buildLoadingOwnerFallback(),
             if (info != null) ...[
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               _buildSummaryBlock(info),
             ],
             if (_error != null) ...[
@@ -790,12 +795,16 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     final theme = Theme.of(context);
     return Row(
       children: [
-        CircleAvatar(
-          radius: 28,
-          backgroundColor: theme.colorScheme.primaryContainer,
-          child: Icon(Icons.ios_share, color: theme.colorScheme.onPrimaryContainer),
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(Icons.ios_share, color: theme.colorScheme.primary),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 14),
         Expanded(
           child: Text(
             '分享链接',
@@ -817,10 +826,15 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     return Row(
       children: [
         showSameOriginAvatar
-            ? UserAvatar(userId: ownerId, displayName: ownerName, radius: 29)
-            : CircleAvatar(
-                radius: 29,
-                backgroundColor: theme.colorScheme.primaryContainer,
+            ? UserAvatar(userId: ownerId, displayName: ownerName, radius: 28)
+            : Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
                 child: Text(
                   '匿',
                   style: TextStyle(
@@ -830,7 +844,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                   ),
                 ),
               ),
-        const SizedBox(width: 13),
+        const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -868,9 +882,9 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
         : null;
 
     return Container(
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface.withValues(alpha: 0.72),
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -893,7 +907,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -917,7 +931,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     );
   }
 
-  /// 判断错误是否为「分享链接过期」类的服务端错误。
   bool _isExpiredError(Object? error) {
     if (error is ShareException) {
       if (error.code == 404) return true;
@@ -928,7 +941,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     return false;
   }
 
-  /// 判断错误是否为「用户组无权打包/下载」(40007)。
   bool _isGroupForbidden(Object? error) {
     if (error is ShareException && error.code == 40007) return true;
     final msg = error?.toString().toLowerCase() ?? '';
@@ -988,9 +1000,16 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
 
     return Card(
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+        ),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1005,7 +1024,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                   ),
                   child: Icon(iconData, size: 26, color: theme.colorScheme.primary),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1019,8 +1038,8 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                       ),
                       const SizedBox(height: 6),
                       Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           if (sizeText != null)
                             _MetaChip(icon: Icons.sd_storage_outlined, text: sizeText),
@@ -1039,7 +1058,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             _buildActionButtons(
               name: info.name,
               fileSize: info.size ?? 0,
@@ -1068,8 +1087,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        // 目录可整体打包下载/批量转存当前目录
+        const SizedBox(height: 12),
         _buildActionButtons(
           name: info.name,
           fileSize: info.size ?? 0,
@@ -1081,7 +1099,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
           ),
         ),
         if (_crumbs.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           _buildCrumbs(),
         ],
         const SizedBox(height: 12),
@@ -1118,7 +1136,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                         candidateUri: file.path.isNotEmpty ? file.path : null,
                       )
                   : null,
-              // 转存按钮：同源直接转，异源也显示但点了走异源确认流程
               onSave: !_selecting
                   ? () => _saveToCloud(
                         name: file.name,
@@ -1171,14 +1188,18 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                     candidateUri: candidateUri,
                     isFolder: archive,
                   )),
+      style: FilledButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      ),
       icon: _busySave || _busyBatchSave
           ? const SizedBox(
               width: 14,
               height: 14,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(Icons.drive_folder_upload_outlined, size: 16),
-      label: const Text('转存'),
+          : const Icon(Icons.drive_folder_upload_outlined, size: 18),
+      label: const Text('转存', style: TextStyle(fontWeight: FontWeight.w600)),
     );
     final downloadBtn = FilledButton.icon(
       onPressed: _busyDownload
@@ -1189,32 +1210,34 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                 candidateUri: candidateUri,
                 archive: archive,
               ),
+      style: FilledButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      ),
       icon: _busyDownload
           ? const SizedBox(
               width: 14,
               height: 14,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(LucideIcons.download, size: 16),
-      label: const Text('下载'),
+          : const Icon(LucideIcons.download, size: 18),
+      label: const Text('下载', style: TextStyle(fontWeight: FontWeight.w600)),
     );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 360;
         if (narrow) {
-          // 窄屏：一左一右，两端对齐
           return Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [saveBtn, downloadBtn],
           );
         }
-        // 宽屏：内容宽度 + 整体靠右
         return Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             saveBtn,
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             downloadBtn,
           ],
         );
@@ -1228,8 +1251,12 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -1244,10 +1271,11 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                   onTap: isLast ? null : () => _jumpCrumb(index),
                   borderRadius: BorderRadius.circular(999),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     child: Text(
                       item.title,
                       style: TextStyle(
+                        fontSize: 13,
                         fontWeight: isLast ? FontWeight.w800 : FontWeight.w500,
                         color: isLast ? theme.colorScheme.primary : theme.hintColor,
                       ),
@@ -1255,7 +1283,7 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
                   ),
                 ),
                 if (!isLast)
-                  Icon(Icons.chevron_right, size: 18, color: theme.hintColor),
+                  Icon(Icons.chevron_right, size: 16, color: theme.hintColor),
               ],
             );
           }),
@@ -1281,7 +1309,6 @@ class _ShareLinkPageState extends State<ShareLinkPage> {
     return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
   }
 
-  /// 友好的过期提示：今天前 → "已过期"；今天后 → "N 天后过期" 或具体日期
   static String _expireChipText(DateTime value) {
     final now = DateTime.now();
     final diff = value.toLocal().difference(now);
@@ -1338,65 +1365,100 @@ class _ShareFileTile extends StatelessWidget {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ListTile(
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
-        leading: selectable
-            ? Checkbox(
-                value: selected,
-                onChanged: (_) => onTap?.call(),
-              )
-            : Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: file.isFolder
-                      ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(13),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              if (selectable)
+                Checkbox(
+                  value: selected,
+                  onChanged: (_) => onTap?.call(),
+                )
+              else
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: file.isFolder
+                        ? theme.colorScheme.primaryContainer.withValues(alpha: 0.6)
+                        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: file.isFolder
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                    size: 20,
+                  ),
                 ),
-                child: Icon(
-                  icon,
-                  color: file.isFolder
-                      ? theme.colorScheme.onPrimaryContainer
-                      : theme.colorScheme.primary,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      file.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      file.isFolder ? '文件夹' : _ShareLinkPageState._formatSize(file.size),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: theme.hintColor),
+                    ),
+                  ],
                 ),
               ),
-        title: Text(
-          file.name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            file.isFolder ? '文件夹' : _ShareLinkPageState._formatSize(file.size),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        trailing: selectable
-            ? const Icon(Icons.check_circle_outline)
-            : file.isFolder
-                ? const Icon(Icons.chevron_right)
-                : Wrap(
-                    spacing: 2,
+              if (!selectable) ...[
+                if (file.isFolder)
+                  const Icon(Icons.chevron_right, color: Colors.grey)
+                else
+                  Wrap(
+                    spacing: 4,
                     children: [
                       if (onSave != null)
                         IconButton(
                           tooltip: showCrossOriginHint ? '通过离线下载转存' : '转存',
-                          icon: const Icon(Icons.drive_folder_upload_outlined),
+                          icon: const Icon(Icons.drive_folder_upload_outlined, size: 20),
+                          color: theme.colorScheme.primary,
                           onPressed: onSave,
+                          style: IconButton.styleFrom(
+                            padding: const EdgeInsets.all(6),
+                            minimumSize: const Size(36, 36),
+                          ),
                         ),
                       if (onDownload != null)
                         IconButton(
                           tooltip: '下载',
-                          icon: const Icon(LucideIcons.download),
+                          icon: const Icon(LucideIcons.download, size: 20),
+                          color: theme.colorScheme.primary,
                           onPressed: onDownload,
+                          style: IconButton.styleFrom(
+                            padding: const EdgeInsets.all(6),
+                            minimumSize: const Size(36, 36),
+                          ),
                         ),
                     ],
                   ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1432,17 +1494,18 @@ class _MetaChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 13, color: theme.hintColor),
-          const SizedBox(width: 5),
-          Text(text, style: theme.textTheme.labelSmall),
+          const SizedBox(width: 6),
+          Text(text, style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w500)),
         ],
       ),
     );
@@ -1482,7 +1545,7 @@ class _ErrorBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: theme.colorScheme.errorContainer,
         borderRadius: BorderRadius.circular(14),
@@ -1495,7 +1558,10 @@ class _ErrorBox extends StatelessWidget {
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton(onPressed: onAction, child: Text(actionText!)),
+              child: TextButton(
+                onPressed: onAction,
+                child: Text(actionText!, style: TextStyle(color: theme.colorScheme.error)),
+              ),
             ),
           ],
         ],
@@ -1527,18 +1593,31 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 46, color: theme.hintColor),
-          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 40, color: theme.colorScheme.outline),
+          ),
+          const SizedBox(height: 16),
           Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             subtitle,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
           ),
           if (actionText != null && onAction != null) ...[
-            const SizedBox(height: 14),
-            OutlinedButton(onPressed: onAction, child: Text(actionText!)),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: onAction,
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+              child: Text(actionText!),
+            ),
           ],
         ],
       ),
@@ -1546,7 +1625,6 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-/// 可横向滚动的文件名：长文件名不换行，鼠标滚轮或手势拖动查看；点击触发回调。
 class _ScrollableFileName extends StatefulWidget {
   final String name;
   final TextStyle? style;
@@ -1611,10 +1689,8 @@ class _ScrollableFileNameState extends State<_ScrollableFileName> {
   }
 }
 
-/// 磨砂玻璃风格的分享详情对话框。点击文件名/info 行后展开，展示所有接口字段。
 class _ShareInfoDetailDialog extends StatelessWidget {
   final ShareModel info;
-  // 用尾部下划线避免与 BuildContext 同名
   final ShareContext context_;
   final String candidateUrl;
 
@@ -1636,59 +1712,59 @@ class _ShareInfoDetailDialog extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: size.height * 0.8),
           child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-            child: Container(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+            borderRadius: BorderRadius.circular(24),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+                  ),
                 ),
-              ),
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        info.isFolder ? LucideIcons.folder : LucideIcons.fileText,
-                        size: 22,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '分享详情',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w900,
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          info.isFolder ? LucideIcons.folder : LucideIcons.fileText,
+                          size: 22,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '分享详情',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: '关闭',
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: _buildRows(context, theme),
+                        IconButton(
+                          tooltip: '关闭',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: _buildRows(context, theme),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );
@@ -1775,7 +1851,7 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 6, bottom: 6),
+      padding: const EdgeInsets.only(top: 8, bottom: 6),
       child: Text(
         text,
         style: theme.textTheme.labelLarge?.copyWith(
@@ -1848,7 +1924,7 @@ class _SharePasswordDialogState extends State<_SharePasswordDialog> {
               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Container(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface.withValues(alpha: 0.78),
+                  color: theme.colorScheme.surface.withValues(alpha: 0.85),
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(
                     color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
@@ -1893,7 +1969,7 @@ class _SharePasswordDialogState extends State<_SharePasswordDialog> {
                             : theme.hintColor,
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     TextField(
                       controller: _controller,
                       focusNode: _focusNode,
@@ -1902,26 +1978,27 @@ class _SharePasswordDialogState extends State<_SharePasswordDialog> {
                       onSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
                         hintText: '分享密码',
-                        prefixIcon: const Icon(LucideIcons.key, size: 18),
+                        prefixIcon: const Icon(LucideIcons.key, size: 20),
                         suffixIcon: IconButton(
                           tooltip: _obscure ? '显示密码' : '隐藏密码',
                           icon: Icon(
                             _obscure ? LucideIcons.eye : LucideIcons.eyeOff,
-                            size: 18,
+                            size: 20,
                           ),
                           onPressed: () =>
                               setState(() => _obscure = !_obscure),
                         ),
                         filled: true,
                         fillColor: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.6),
+                            .withValues(alpha: 0.5),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide.none,
                         ),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 14),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
@@ -1932,6 +2009,9 @@ class _SharePasswordDialogState extends State<_SharePasswordDialog> {
                         const SizedBox(width: 8),
                         FilledButton.icon(
                           onPressed: _submit,
+                          style: FilledButton.styleFrom(
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                          ),
                           icon: const Icon(LucideIcons.check, size: 16),
                           label: const Text('确认'),
                         ),
@@ -2007,10 +2087,10 @@ class _DetailRow extends StatelessWidget {
                     },
                     borderRadius: BorderRadius.circular(8),
                     child: Padding(
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.all(6),
                       child: Icon(
                         LucideIcons.copy,
-                        size: 14,
+                        size: 16,
                         color: theme.hintColor,
                       ),
                     ),
