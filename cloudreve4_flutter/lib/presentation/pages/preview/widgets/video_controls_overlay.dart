@@ -704,81 +704,105 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     _startHideTimer();
   }
 
-  // ========== 设置菜单（解码方式 / 画面比例 / 小屏） ==========
+  // ========== 设置菜单（投屏 / 解码方式 / 画面比例 / 小屏） ==========
+void _showSettingsMenu() {
+  _hideTimer?.cancel();
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.black87,
+    useSafeArea: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+    ),
+    builder: (ctx) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            '设置',
+            style: Theme.of(context)
+                .textTheme
+                .titleSmall
+                ?.copyWith(color: Colors.white70),
+          ),
+        ),
+        const Divider(height: 1, color: Colors.white24),
 
-  void _showSettingsMenu() {
-    _hideTimer?.cancel();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.black87,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
-      ),
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              '设置',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: Colors.white70,
-                  ),
-            ),
-          ),
-          const Divider(height: 1, color: Colors.white24),
-          // 解码方式
+        // ① 投屏到电视
+        if (widget.onCast != null)
           ListTile(
-            leading: const Icon(Icons.memory, color: Colors.white70, size: 20),
+            leading: const Icon(Icons.cast, color: Colors.white70, size: 20),
             title: const Text(
-              '解码方式',
+              '投屏到电视',
               style: TextStyle(color: Colors.white, fontSize: 14),
             ),
-            trailing: Text(
-              widget.hwdecMode == 'auto' ? '硬解码' : '软解码',
-              style: const TextStyle(color: Colors.white54, fontSize: 13),
-            ),
+            trailing:
+                const Icon(Icons.chevron_right, color: Colors.white38, size: 20),
             onTap: () {
               Navigator.of(ctx).pop();
-              _showDecodeMenu();
+              widget.onCast!();
             },
           ),
-          // 画面比例
+
+        // ② 解码方式
+        ListTile(
+          leading: const Icon(Icons.memory, color: Colors.white70, size: 20),
+          title: const Text(
+            '解码方式',
+            style: TextStyle(color: Colors.white, fontSize: 14),
+          ),
+          trailing: Text(
+            widget.hwdecMode == 'auto' ? '硬解码' : '软解码',
+            style: const TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+          onTap: () {
+            Navigator.of(ctx).pop();
+            _showDecodeMenu();
+          },
+        ),
+
+        // ③ 画面比例
+        ListTile(
+          leading:
+              const Icon(Icons.aspect_ratio, color: Colors.white70, size: 20),
+          title: const Text(
+            '画面比例',
+            style: TextStyle(color: Colors.white, fontSize: 14),
+          ),
+          trailing: Text(
+            _aspectLabel(widget.aspectMode),
+            style: const TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+          onTap: () {
+            Navigator.of(ctx).pop();
+            _showAspectMenu();
+          },
+        ),
+
+        // ④ 小屏播放
+        if (widget.onMiniPlayer != null)
           ListTile(
-            leading: const Icon(Icons.aspect_ratio, color: Colors.white70, size: 20),
+            leading: const Icon(Icons.picture_in_picture_alt,
+                color: Colors.white70, size: 20),
             title: const Text(
-              '画面比例',
+              '小屏播放',
               style: TextStyle(color: Colors.white, fontSize: 14),
             ),
-            trailing: Text(
-              _aspectLabel(widget.aspectMode),
-              style: const TextStyle(color: Colors.white54, fontSize: 13),
-            ),
+            trailing:
+                const Icon(Icons.chevron_right, color: Colors.white38, size: 20),
             onTap: () {
               Navigator.of(ctx).pop();
-              _showAspectMenu();
+              widget.onMiniPlayer!();
             },
           ),
-          // 小屏播放
-          if (widget.onMiniPlayer != null)
-            ListTile(
-              leading: const Icon(Icons.picture_in_picture_alt, color: Colors.white70, size: 20),
-              title: const Text(
-                '小屏播放',
-                style: TextStyle(color: Colors.white, fontSize: 14),
-              ),
-              trailing: const Icon(Icons.chevron_right, color: Colors.white38, size: 20),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                widget.onMiniPlayer!();
-              },
-            ),
-          SizedBox(height: MediaQuery.of(ctx).viewPadding.bottom + 8),
-        ],
-      ),
-    );
-  }
+
+        SizedBox(height: MediaQuery.of(ctx).viewPadding.bottom + 8),
+      ],
+    ),
+  );
+}
+
 
   void _showDecodeMenu() {
     final options = <(String, String)>[
@@ -1308,13 +1332,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
             ),
             tooltip: '横/竖屏切换',
             onPressed: _toggleOrientation,
-          ),
-        // 投屏按钮（仅在页面传入 onCast 时显示）
-        if (widget.onCast != null)
-          IconButton(
-            icon: const Icon(Icons.cast, color: Colors.white, size: 20),
-            tooltip: '投屏',
-            onPressed: widget.onCast,
           ),
         // 设置按钮（解码/画面比例/小屏播放）
         IconButton(
