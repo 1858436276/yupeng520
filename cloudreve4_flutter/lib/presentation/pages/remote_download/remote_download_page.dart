@@ -26,8 +26,6 @@ class _StatusColors {
 
 /// 离线下载页面
 class RemoteDownloadPage extends StatefulWidget {
-  /// 进入页面时若提供则自动弹出新建对话框，并填充到下载链接输入框。
-  /// 主要用于异源分享场景：分享页跳转过来时自动准备好下载链接。
   final String? prefillUrl;
 
   const RemoteDownloadPage({super.key, this.prefillUrl});
@@ -191,8 +189,8 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
   Widget _buildCountBadge(int count) {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
-      constraints: const BoxConstraints(minWidth: 24),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      constraints: const BoxConstraints(minWidth: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(
         color: colorScheme.primary.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(12),
@@ -239,7 +237,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
       height: 36,
       decoration: BoxDecoration(
         color: colors.background,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Icon(_getStatusIcon(status), color: colors.icon, size: 18),
     );
@@ -250,50 +248,78 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
   @override
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width > _desktopBreakpoint;
+    final theme = Theme.of(context);
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('离线下载',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('离线下载', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
         elevation: 0,
-        centerTitle: !isDesktop,
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: [
-            Tab(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('下载中'),
-                  const SizedBox(width: 8),
-                  _buildCountBadge(_downloadingTasks.length),
-                ],
-              ),
-            ),
-            Tab(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('已完成'),
-                  const SizedBox(width: 8),
-                  _buildCountBadge(_completedTasks.length),
-                ],
-              ),
-            ),
-          ],
-        ),
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(LucideIcons.refreshCw),
+            icon: const Icon(LucideIcons.refreshCw, size: 20),
             onPressed: () => _loadTasks(),
             tooltip: '刷新',
           ),
-          if (isDesktop) const SizedBox(width: 16),
+          const SizedBox(width: 8),
         ],
       ),
       body: Column(
         children: [
+          // 胶囊式 TabBar 容器
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: isDesktop ? 32 : 16, vertical: 8),
+            child: Container(
+              height: 44,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: TabBar(
+                controller: _tabController,
+                dividerColor: Colors.transparent,
+                indicatorSize: TabBarIndicatorSize.tab,
+                indicator: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                    width: 1,
+                  ),
+                ),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+                splashBorderRadius: BorderRadius.circular(22),
+                labelColor: theme.colorScheme.primary,
+                unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+                labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+                tabs: [
+                  Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('下载中'),
+                        const SizedBox(width: 8),
+                        _buildCountBadge(_downloadingTasks.length),
+                      ],
+                    ),
+                  ),
+                  Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('已完成'),
+                        const SizedBox(width: 8),
+                        _buildCountBadge(_completedTasks.length),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           _buildHeaderBar(isDesktop),
           Expanded(
             child: _buildBody(context, isDesktop),
@@ -302,10 +328,19 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
       ),
       floatingActionButton: isDesktop
           ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _showCreateDialog(context),
-              label: const Text('新建任务'),
-              icon: const Icon(LucideIcons.plus),
+          : Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 16,
+              ),
+              child: FloatingActionButton.extended(
+                onPressed: () => _showCreateDialog(context),
+                backgroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onPrimary,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                label: const Text('新建任务', style: TextStyle(fontWeight: FontWeight.w600)),
+                icon: const Icon(LucideIcons.plus, size: 20),
+              ),
             ),
     );
   }
@@ -315,26 +350,28 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
 
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: isDesktop ? 32 : 16, vertical: 12),
+          horizontal: isDesktop ? 32 : 16, vertical: 4),
       child: Row(
         children: [
           Expanded(
             child: SizedBox(
-              height: 40,
+              height: 44,
               child: TextField(
                 controller: _searchController,
                 decoration: InputDecoration(
                   hintText: '搜索任务...',
+                  hintStyle: TextStyle(color: Theme.of(context).hintColor, fontSize: 14),
                   filled: true,
-                  fillColor: colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.5),
-                  prefixIcon: const Icon(LucideIcons.search, size: 20),
+                  fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                  prefixIcon: Icon(LucideIcons.search, size: 20, color: Theme.of(context).hintColor),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(22),
                     borderSide: BorderSide.none,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                  isDense: true,
                 ),
+                style: const TextStyle(fontSize: 14),
                 onChanged: (value) {
                   _searchQuery = value.toLowerCase();
                   setState(() {});
@@ -344,16 +381,14 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
           ),
           if (isDesktop) ...[
             const SizedBox(width: 16),
-            Text(
-              '下载中 ${_downloadingTasks.length} / 已完成 ${_completedTasks.length}',
-              style: TextStyle(
-                  color: colorScheme.onSurfaceVariant, fontSize: 13),
-            ),
-            const SizedBox(width: 16),
             FilledButton.icon(
               onPressed: () => _showCreateDialog(context),
               icon: const Icon(LucideIcons.plus, size: 18),
               label: const Text('新建任务'),
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              ),
             ),
           ],
         ],
@@ -409,6 +444,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
 
     return RefreshIndicator(
       onRefresh: () => _loadTasks(),
+      color: Theme.of(context).colorScheme.primary,
       child: isDesktop
           ? _buildDesktopLayout(tasks, isOngoing)
           : _buildMobileLayout(tasks, isOngoing),
@@ -419,13 +455,28 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
 
   Widget _buildDesktopLayout(
       List<RemoteDownloadTaskModel> tasks, bool isOngoing) {
+    final theme = Theme.of(context);
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+      padding: EdgeInsets.only(
+        left: 32,
+        right: 32,
+        top: 16,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       child: SizedBox(
         width: double.infinity,
         child: Card(
+          elevation: 0,
           margin: EdgeInsets.zero,
+          color: theme.colorScheme.surface,
           clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+              width: 1,
+            ),
+          ),
           child: isOngoing
               ? _buildDownloadingTable(tasks)
               : _buildCompletedTable(tasks),
@@ -440,27 +491,16 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     return DataTable(
       showCheckboxColumn: false,
       headingRowColor: WidgetStateProperty.all(
-          colorScheme.surfaceContainerHighest),
+          colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)),
+      horizontalMargin: 20,
       columnSpacing: 24,
       columns: const [
-        DataColumn(
-            label: Text('名称',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('状态',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('进度',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('大小/速度',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('创建时间',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('操作',
-                style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('名称', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('状态', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('进度', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('大小/速度', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('创建时间', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
       ],
       rows: tasks.map((task) {
         final download = task.summary?.download;
@@ -493,17 +533,18 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                       children: [
                         SizedBox(
                           width: 100,
-                          child: LinearProgressIndicator(
-                            value: download.progress.clamp(0.0, 1.0),
-                            backgroundColor:
-                                colorScheme.surfaceContainerHighest,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                                colorScheme.primary),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: download.progress.clamp(0.0, 1.0),
+                              minHeight: 6,
+                              backgroundColor: colorScheme.surfaceContainerHighest,
+                              valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                            '${(download.progress * 100).toStringAsFixed(1)}%',
+                        Text('${(download.progress * 100).toStringAsFixed(1)}%',
                             style: const TextStyle(fontSize: 12)),
                       ],
                     )
@@ -519,8 +560,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                     if (download != null)
                       Text(
                         '${_formatSize(download.downloaded)} / ${_formatSize(download.total)}',
-                        style: TextStyle(
-                            fontSize: 12, color: colorScheme.onSurfaceVariant),
+                        style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
                         overflow: TextOverflow.ellipsis,
                       ),
                     if (download != null && download.speedText.isNotEmpty)
@@ -537,8 +577,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
               ),
             ),
             DataCell(Text(_formatTime(task.createdAt),
-                style: TextStyle(
-                    fontSize: 12, color: colorScheme.onSurfaceVariant))),
+                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant))),
             DataCell(
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -555,18 +594,17 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                       },
                       tooltip: '查看文件',
                       style: IconButton.styleFrom(
-                        padding: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.all(6),
                         minimumSize: const Size(32, 32),
                       ),
                     ),
                   if (task.status.isOngoing)
                     IconButton(
-                      icon: Icon(LucideIcons.xCircle,
-                          size: 18, color: colorScheme.error),
+                      icon: Icon(LucideIcons.xCircle, size: 18, color: colorScheme.error),
                       onPressed: () => _cancelTask(task),
                       tooltip: '取消任务',
                       style: IconButton.styleFrom(
-                        padding: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.all(6),
                         minimumSize: const Size(32, 32),
                       ),
                     ),
@@ -585,24 +623,15 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     return DataTable(
       showCheckboxColumn: false,
       headingRowColor: WidgetStateProperty.all(
-          colorScheme.surfaceContainerHighest),
+          colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)),
+      horizontalMargin: 20,
       columnSpacing: 24,
       columns: const [
-        DataColumn(
-            label: Text('名称',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('状态',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('大小',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('创建时间',
-                style: TextStyle(fontWeight: FontWeight.bold))),
-        DataColumn(
-            label: Text('操作',
-                style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('名称', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('状态', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('大小', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('创建时间', style: TextStyle(fontWeight: FontWeight.bold))),
+        DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
       ],
       rows: tasks.map((task) {
         final download = task.summary?.download;
@@ -631,13 +660,11 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
             DataCell(
               download != null
                   ? Text(_formatSize(download.total),
-                      style: TextStyle(
-                          fontSize: 12, color: colorScheme.onSurfaceVariant))
+                      style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant))
                   : const Text('-', style: TextStyle(fontSize: 12)),
             ),
             DataCell(Text(_formatTime(task.createdAt),
-                style: TextStyle(
-                    fontSize: 12, color: colorScheme.onSurfaceVariant))),
+                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant))),
             DataCell(
               download != null && download.files.isNotEmpty
                   ? IconButton(
@@ -645,7 +672,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                       onPressed: () => _showFilesDialog(context, task),
                       tooltip: '查看文件',
                       style: IconButton.styleFrom(
-                        padding: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.all(6),
                         minimumSize: const Size(32, 32),
                       ),
                     )
@@ -662,16 +689,15 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
   Widget _buildMobileLayout(
       List<RemoteDownloadTaskModel> tasks, bool isOngoing) {
     final theme = Theme.of(context);
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      itemCount: tasks.length,
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        indent: 64,
-        color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+    return ListView.builder(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
       ),
-      itemBuilder: (context, index) =>
-          _buildTaskCard(tasks[index], isOngoing),
+      itemCount: tasks.length,
+      itemBuilder: (context, index) => _buildTaskCard(tasks[index], isOngoing),
     );
   }
 
@@ -682,91 +708,100 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     final colors = _getStatusColors(task.status);
     final theme = Theme.of(context);
 
-    return InkWell(
-      onTap: () => _showTaskDetail(task),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _showTaskDetail(task),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Left: status icon
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: colors.background,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(_getStatusIcon(task.status),
-                      color: colors.icon, size: 18),
-                ),
-                const SizedBox(width: 12),
-                // Middle: name + status/speed/size
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        task.displayName,
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w500),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: colors.background,
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _buildMobileSubtitle(task, isOngoing),
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: Theme.of(context).hintColor),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Icon(_getStatusIcon(task.status), color: colors.icon, size: 18),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            task.displayName,
+                            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _buildMobileSubtitle(task, isOngoing),
+                            style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(LucideIcons.moreVertical, size: 18),
+                      onPressed: () => _showMobileActionMenu(task, isOngoing, hasFiles),
+                      color: theme.hintColor,
+                      style: IconButton.styleFrom(
+                        padding: const EdgeInsets.all(4),
+                        minimumSize: const Size(32, 32),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                // Right: more button
-                IconButton(
-                  icon: const Icon(LucideIcons.moreVertical, size: 18),
-                  onPressed: () =>
-                      _showMobileActionMenu(task, isOngoing, hasFiles),
-                  style: IconButton.styleFrom(
-                    padding: const EdgeInsets.all(4),
-                    minimumSize: const Size(32, 32),
+                if (isOngoing && download != null && download.total > 0) ...[
+                  const SizedBox(height: 10),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 48),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: download.progress.clamp(0.0, 1.0),
+                        minHeight: 4,
+                        backgroundColor: colorScheme.surfaceContainerHighest,
+                        valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                      ),
+                    ),
                   ),
-                ),
+                ],
+                if (task.error != null && task.error!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 48),
+                    child: Text(
+                      task.error!,
+                      style: TextStyle(fontSize: 12, color: colorScheme.error),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ],
             ),
-            // Progress bar for downloading tasks
-            if (isOngoing && download != null && download.total > 0) ...[
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.only(left: 48),
-                child: LinearProgressIndicator(
-                  value: download.progress.clamp(0.0, 1.0),
-                  minHeight: 4,
-                  backgroundColor: colorScheme.surfaceContainerHighest,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                      colorScheme.primary),
-                ),
-              ),
-            ],
-            // Error text
-            if (task.error != null && task.error!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Padding(
-                padding: const EdgeInsets.only(left: 48),
-                child: Text(
-                  task.error!,
-                  style: TextStyle(fontSize: 12, color: colorScheme.error),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -781,8 +816,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
         parts.add(download.speedText);
       }
       if (download.total > 0) {
-        parts.add(
-            '${_formatSize(download.downloaded)} / ${_formatSize(download.total)}');
+        parts.add('${_formatSize(download.downloaded)} / ${_formatSize(download.total)}');
       }
     } else if (!isOngoing && download != null) {
       parts.add(_formatSize(download.total));
@@ -798,31 +832,36 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
 
     return RefreshIndicator(
       onRefresh: () => _loadTasks(),
+      color: colorScheme.primary,
       child: ListView(
         children: [
-          SizedBox(height: MediaQuery.of(context).size.height * 0.3),
+          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
           Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  isOngoing
-                      ? LucideIcons.download
-                      : LucideIcons.checkCircle2,
-                  size: 80,
-                  color: colorScheme.outline,
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isOngoing ? LucideIcons.download : LucideIcons.checkCircle2,
+                    size: 56,
+                    color: colorScheme.outline,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Text(
                   isOngoing ? '暂无下载中的任务' : '暂无已完成的任务',
-                  style: TextStyle(
-                      fontSize: 16, color: Theme.of(context).hintColor),
+                  style: TextStyle(fontSize: 16, color: Theme.of(context).hintColor, fontWeight: FontWeight.w500),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   isOngoing ? '点击右下角按钮新建任务' : '下载完成的任务将显示在这里',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     color: Theme.of(context).hintColor.withValues(alpha: 0.7),
                   ),
                 ),
@@ -842,12 +881,18 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(LucideIcons.searchX, size: 64, color: colorScheme.outline),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(LucideIcons.searchX, size: 48, color: colorScheme.outline),
+          ),
           const SizedBox(height: 16),
           Text(
             '没有找到 "$_searchQuery"',
-            style: TextStyle(
-                fontSize: 16, color: Theme.of(context).hintColor),
+            style: TextStyle(fontSize: 16, color: Theme.of(context).hintColor),
           ),
         ],
       ),
@@ -856,24 +901,34 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
 
   // ─── 移动端操作菜单 ───
 
-  void _showMobileActionMenu(
-      RemoteDownloadTaskModel task, bool isOngoing, bool hasFiles) {
-    final colorScheme = Theme.of(context).colorScheme;
+  void _showMobileActionMenu(RemoteDownloadTaskModel task, bool isOngoing, bool hasFiles) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     showModalBottomSheet(
       context: context,
+      backgroundColor: colorScheme.surface,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               child: Text(
                 task.displayName,
-                style: const TextStyle(
-                    fontWeight: FontWeight.w600, fontSize: 14),
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -899,13 +954,13 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
             if (isOngoing && task.status.isOngoing)
               ListTile(
                 leading: Icon(LucideIcons.xCircle, color: colorScheme.error),
-                title: Text('取消任务',
-                    style: TextStyle(color: colorScheme.error)),
+                title: Text('取消任务', style: TextStyle(color: colorScheme.error)),
                 onTap: () {
                   Navigator.pop(context);
                   _cancelTask(task);
                 },
               ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -939,171 +994,168 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
           alignment: Alignment.centerRight,
           child: Material(
             color: colorScheme.surface,
-            borderRadius: const BorderRadius.horizontal(
-                left: Radius.circular(16)),
+            borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
             child: SafeArea(
               right: false,
               bottom: false,
               child: Container(
-              width: isDesktop ? 420 : MediaQuery.of(context).size.width * 0.85,
-              height: MediaQuery.of(context).size.height,
-              decoration: BoxDecoration(
-                borderRadius: const BorderRadius.horizontal(
-                    left: Radius.circular(16)),
-                border: Border(
-                    left: BorderSide(
-                        color: colorScheme.outlineVariant
-                            .withValues(alpha: 0.5))),
-              ),
-              child: Column(
-                children: [
-                  _buildDetailHeader(task, colorScheme),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.all(20),
-                      children: [
-                        _buildDetailSection('基本信息', [
-                          _buildDetailRow(
-                            icon: LucideIcons.clock,
-                            label: '创建于',
-                            value: _formatDateTime(task.createdAt),
-                          ),
-                          _buildDetailRow(
-                            icon: LucideIcons.refreshCw,
-                            label: '更新于',
-                            value: _formatDateTime(task.updatedAt),
-                          ),
-                          _buildDetailRow(
-                            icon: _getStatusIcon(task.status),
-                            label: '状态',
-                            value: task.status.text,
-                            valueWidget: _buildStatusBadge(task.status),
-                          ),
-                          if (task.node != null)
+                width: isDesktop ? 420 : MediaQuery.of(context).size.width * 0.88,
+                height: MediaQuery.of(context).size.height,
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(20)),
+                  border: Border(
+                      left: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5))),
+                ),
+                child: Column(
+                  children: [
+                    _buildDetailHeader(task, colorScheme),
+                    Divider(height: 1, color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.all(20),
+                        children: [
+                          _buildDetailSection('基本信息', [
                             _buildDetailRow(
-                              icon: LucideIcons.server,
-                              label: '处理节点',
-                              value: task.node!.displayName,
+                              icon: LucideIcons.clock,
+                              label: '创建于',
+                              value: _formatDateTime(task.createdAt),
                             ),
-                        ]),
-                        const SizedBox(height: 20),
-                        _buildDetailSection('下载信息', [
-                          _buildDetailRow(
-                            icon: LucideIcons.logIn,
-                            label: '输入',
-                            value: task.srcDisplayText,
-                            copyable: true,
-                          ),
-                          _buildDetailRow(
-                            icon: LucideIcons.logOut,
-                            label: '输出',
-                            value: task.dstDisplayText,
-                            navigable: true,
-                            onNavigate: () {
-                              Navigator.of(context).pop();
-                              _navigateToFolder(task);
-                            },
-                          ),
-                          _buildDetailRow(
-                            icon: LucideIcons.timer,
-                            label: '执行净耗时',
-                            value: task.durationText,
-                          ),
-                          _buildDetailRow(
-                            icon: LucideIcons.refreshCw,
-                            label: '重试次数',
-                            value: '${task.retryCount}',
-                          ),
-                          if (download != null && download.numPieces > 0)
                             _buildDetailRow(
-                              icon: LucideIcons.layoutGrid,
-                              label: '分片数量',
-                              value: '${download.numPieces}',
+                              icon: LucideIcons.refreshCw,
+                              label: '更新于',
+                              value: _formatDateTime(task.updatedAt),
                             ),
-                          if (download != null && download.total > 0) ...[
                             _buildDetailRow(
-                              icon: LucideIcons.hardDrive,
-                              label: '总大小',
-                              value:
-                                  '${_formatSize(download.downloaded)} / ${_formatSize(download.total)}',
+                              icon: _getStatusIcon(task.status),
+                              label: '状态',
+                              value: task.status.text,
+                              valueWidget: _buildStatusBadge(task.status),
                             ),
-                            if (download.speedText.isNotEmpty)
+                            if (task.node != null)
                               _buildDetailRow(
-                                icon: LucideIcons.gauge,
-                                label: '下载速度',
-                                value: download.speedText,
+                                icon: LucideIcons.server,
+                                label: '处理节点',
+                                value: task.node!.displayName,
                               ),
-                          ],
-                        ]),
-                        if (task.error != null &&
-                            task.error!.isNotEmpty) ...[
-                          const SizedBox(height: 20),
-                          _buildDetailSection('错误信息', [
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: colorScheme.errorContainer,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: SelectableText(
-                                task.error!,
-                                style: TextStyle(
-                                    fontSize: 13,
-                                    color: colorScheme.onErrorContainer),
-                              ),
-                            ),
                           ]),
-                        ],
-                        const SizedBox(height: 20),
-                        // 操作按钮
-                        Row(
-                          children: [
-                            if (hasFiles)
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    _showFilesDialog(this.context, task);
-                                  },
-                                  icon: const Icon(LucideIcons.layoutList, size: 18),
-                                  label: const Text('查看文件'),
+                          const SizedBox(height: 20),
+                          _buildDetailSection('下载信息', [
+                            _buildDetailRow(
+                              icon: LucideIcons.logIn,
+                              label: '输入',
+                              value: task.srcDisplayText,
+                              copyable: true,
+                            ),
+                            _buildDetailRow(
+                              icon: LucideIcons.logOut,
+                              label: '输出',
+                              value: task.dstDisplayText,
+                              navigable: true,
+                              onNavigate: () {
+                                Navigator.of(context).pop();
+                                _navigateToFolder(task);
+                              },
+                            ),
+                            _buildDetailRow(
+                              icon: LucideIcons.timer,
+                              label: '执行净耗时',
+                              value: task.durationText,
+                            ),
+                            _buildDetailRow(
+                              icon: LucideIcons.refreshCw,
+                              label: '重试次数',
+                              value: '${task.retryCount}',
+                            ),
+                            if (download != null && download.numPieces > 0)
+                              _buildDetailRow(
+                                icon: LucideIcons.layoutGrid,
+                                label: '分片数量',
+                                value: '${download.numPieces}',
+                              ),
+                            if (download != null && download.total > 0) ...[
+                              _buildDetailRow(
+                                icon: LucideIcons.hardDrive,
+                                label: '总大小',
+                                value: '${_formatSize(download.downloaded)} / ${_formatSize(download.total)}',
+                              ),
+                              if (download.speedText.isNotEmpty)
+                                _buildDetailRow(
+                                  icon: LucideIcons.gauge,
+                                  label: '下载速度',
+                                  value: download.speedText,
+                                ),
+                            ],
+                          ]),
+                          if (task.error != null && task.error!.isNotEmpty) ...[
+                            const SizedBox(height: 20),
+                            _buildDetailSection('错误信息', [
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.errorContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: SelectableText(
+                                  task.error!,
+                                  style: TextStyle(fontSize: 13, color: colorScheme.onErrorContainer),
                                 ),
                               ),
-                            if (hasFiles &&
-                                task.status.isOngoing)
-                              const SizedBox(width: 12),
-                            if (task.status.isOngoing)
-                              Expanded(
-                                child: FilledButton.icon(
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    _cancelTask(task);
-                                  },
-                                  icon: Icon(LucideIcons.xCircle, size: 18),
-                                  label: const Text('取消任务'),
-                                  style: FilledButton.styleFrom(
-                                      backgroundColor: colorScheme.error),
-                                ),
-                              ),
+                            ]),
                           ],
-                        ),
-                      ],
+                          const SizedBox(height: 24),
+                          Row(
+                            children: [
+                              if (hasFiles)
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      _showFilesDialog(this.context, task);
+                                    },
+                                    icon: const Icon(LucideIcons.layoutList, size: 18),
+                                    label: const Text('查看文件'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(vertical: 12),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                    ),
+                                  ),
+                                ),
+                              if (hasFiles && task.status.isOngoing)
+                                const SizedBox(width: 12),
+                              if (task.status.isOngoing)
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      _cancelTask(task);
+                                    },
+                                    icon: Icon(LucideIcons.xCircle, size: 18),
+                                    label: const Text('取消任务'),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: colorScheme.error,
+                                      foregroundColor: colorScheme.onError,
+                                      padding: const EdgeInsets.symmetric(vertical: 12),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),  // Container
-            ),  // SafeArea
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildDetailHeader(
-      RemoteDownloadTaskModel task, ColorScheme colorScheme) {
+  Widget _buildDetailHeader(RemoteDownloadTaskModel task, ColorScheme colorScheme) {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
       child: Row(
@@ -1116,18 +1168,14 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
               children: [
                 Text(
                   task.displayName,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 16),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
                   'ID: ${task.id}',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: colorScheme.onSurfaceVariant,
-                      fontFamily: 'monospace'),
+                  style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant, fontFamily: 'monospace'),
                 ),
               ],
             ),
@@ -1136,7 +1184,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
             icon: const Icon(LucideIcons.x),
             onPressed: () => Navigator.of(context).pop(),
             style: IconButton.styleFrom(
-              backgroundColor: colorScheme.surfaceContainerHighest,
+              backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
             ),
           ),
         ],
@@ -1144,19 +1192,14 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     );
   }
 
-  Widget _buildDetailSection(
-      String title, List<Widget> children) {
+  Widget _buildDetailSection(String title, List<Widget> children) {
     final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.primary,
-          ),
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: colorScheme.primary),
         ),
         const SizedBox(height: 12),
         ...children,
@@ -1176,7 +1219,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     final colorScheme = Theme.of(context).colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1184,11 +1227,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
           const SizedBox(width: 10),
           SizedBox(
             width: 80,
-            child: Text(
-              label,
-              style: TextStyle(
-                  fontSize: 13, color: colorScheme.onSurfaceVariant),
-            ),
+            child: Text(label, style: TextStyle(fontSize: 13, color: colorScheme.onSurfaceVariant)),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1196,12 +1235,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        value,
-                        style: const TextStyle(fontSize: 13),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: Text(value, style: const TextStyle(fontSize: 13), maxLines: 3, overflow: TextOverflow.ellipsis),
                     ),
                     if (copyable && value != '-')
                       InkWell(
@@ -1211,9 +1245,8 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                         },
                         borderRadius: BorderRadius.circular(4),
                         child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Icon(LucideIcons.copy,
-                              size: 14, color: colorScheme.primary),
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(LucideIcons.copy, size: 14, color: colorScheme.primary),
                         ),
                       ),
                     if (navigable && value != '-') ...[
@@ -1222,9 +1255,8 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                         onTap: onNavigate,
                         borderRadius: BorderRadius.circular(4),
                         child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Icon(LucideIcons.externalLink,
-                              size: 14, color: colorScheme.primary),
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(LucideIcons.externalLink, size: 14, color: colorScheme.primary),
                         ),
                       ),
                     ],
@@ -1249,21 +1281,13 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     }
 
     try {
-      final fileManager = Provider.of<FileManagerProvider>(
-        context,
-        listen: false,
-      );
-      final navProvider = Provider.of<NavigationProvider>(
-        context,
-        listen: false,
-      );
+      final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
+      final navProvider = Provider.of<NavigationProvider>(context, listen: false);
 
-      // 计算父目录路径用于导航，高亮该目录本身
       final parentPath = _getParentPath(relativePath);
       fileManager.navigateAndHighlight(parentPath, dst);
       navProvider.setIndex(1);
-      Navigator.of(context).popUntil((route) =>
-          route.settings.name == '/home' || route.isFirst);
+      Navigator.of(context).popUntil((route) => route.settings.name == '/home' || route.isFirst);
     } catch (e) {
       ToastHelper.info('目标路径: $relativePath');
     }
@@ -1278,8 +1302,8 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
 
   // ─── 对话框 ───
 
-  /// 创建任务对话框
   Future<void> _showCreateDialog(BuildContext context, {String? prefillUrl}) async {
+    final theme = Theme.of(context);
     final isDesktop = MediaQuery.of(context).size.width > _desktopBreakpoint;
     String selectedDst = '/';
     bool folderSelected = false;
@@ -1289,10 +1313,11 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           insetPadding: EdgeInsets.symmetric(
             horizontal: isDesktop ? 40 : MediaQuery.of(ctx).size.width * 0.05,
           ),
-          title: const Text('新建离线下载'),
+          title: const Text('新建离线下载', style: TextStyle(fontWeight: FontWeight.w600)),
           content: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: isDesktop ? 500 : MediaQuery.of(ctx).size.width * 0.9,
@@ -1301,27 +1326,23 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // 上方：目录选择区域
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('选择保存目录',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
+                  child: Text('选择保存目录', style: TextStyle(fontSize: 13, color: theme.colorScheme.onSurfaceVariant)),
                 ),
                 const SizedBox(height: 8),
                 if (folderSelected) ...[
-                  // 已选择：显示路径 + 修改按钮
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
-                      borderRadius: BorderRadius.circular(8),
+                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
                     ),
                     child: Row(
                       children: [
-                        Icon(LucideIcons.folder, size: 18, color: Theme.of(ctx).colorScheme.primary),
+                        Icon(LucideIcons.folder, size: 18, color: theme.colorScheme.primary),
                         const SizedBox(width: 8),
                         Expanded(
                           child: SingleChildScrollView(
@@ -1341,39 +1362,49 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                     ),
                   ),
                 ] else ...[
-                  // 未选择：显示目录选择器
                   Container(
                     constraints: BoxConstraints(
                       maxHeight: MediaQuery.of(ctx).size.height * 0.45,
                     ),
                     decoration: BoxDecoration(
-                      border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
                     ),
-                    child: FolderPicker(
-                      currentPath: selectedDst,
-                      maxVisibleItems: isDesktop ? null : 3,
-                      onFolderSelected: (path) {
-                        setDialogState(() {
-                          selectedDst = path;
-                          folderSelected = true;
-                        });
-                      },
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: FolderPicker(
+                        currentPath: selectedDst,
+                        maxVisibleItems: isDesktop ? null : 3,
+                        onFolderSelected: (path) {
+                          setDialogState(() {
+                            selectedDst = path;
+                            folderSelected = true;
+                          });
+                        },
+                      ),
                     ),
                   ),
                 ],
 
                 const SizedBox(height: 16),
-                // 下方：下载链接
                 TextField(
                   controller: srcController,
-                  decoration: const InputDecoration(
+                  maxLines: 3,
+                  decoration: InputDecoration(
                     labelText: '下载链接',
                     hintText: '输入 URL 或磁力链接，每行一个',
-                    prefixIcon: Icon(LucideIcons.link),
+                    prefixIcon: const Padding(
+                      padding: EdgeInsets.only(bottom: 40),
+                      child: Icon(LucideIcons.link),
+                    ),
                     alignLabelWithHint: true,
+                    filled: true,
+                    fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
                   ),
-                  maxLines: 3,
                 ),
               ],
             ),
@@ -1385,6 +1416,9 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               child: const Text('创建'),
             ),
           ],
@@ -1432,7 +1466,6 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     }
   }
 
-  /// 将相对路径转为 cloudreve URI 格式
   String _toCloudreveUri(String path) {
     if (path.startsWith('cloudreve://')) return path;
     if (path == '/' || path.isEmpty) return 'cloudreve://my';
@@ -1440,9 +1473,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     return 'cloudreve://my/$cleanPath';
   }
 
-  /// 文件选择对话框（毛玻璃风格）
-  Future<void> _showFilesDialog(
-      BuildContext context, RemoteDownloadTaskModel task) async {
+  Future<void> _showFilesDialog(BuildContext context, RemoteDownloadTaskModel task) async {
     final download = task.summary?.download;
     if (download == null || download.files.isEmpty) return;
     final isDesktop = MediaQuery.of(context).size.width > _desktopBreakpoint;
@@ -1491,31 +1522,28 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
               builder: (ctx, setDialogState) {
                 final theme = Theme.of(ctx);
                 return ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(20),
                   child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                    filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                     child: Container(
                       decoration: BoxDecoration(
                         color: theme.brightness == Brightness.light
-                            ? Colors.white.withValues(alpha: 0.7)
-                            : Colors.black.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(16),
+                            ? Colors.white.withValues(alpha: 0.85)
+                            : Colors.black.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: theme.brightness == Brightness.light
-                              ? Colors.white.withValues(alpha: 0.3)
-                              : Colors.white.withValues(alpha: 0.1),
+                          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
                         ),
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(20),
                         child: Material(
                           color: Colors.transparent,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // Header
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(20, 16, 8, 12),
+                                padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
                                 child: Row(
                                   children: [
                                     Icon(LucideIcons.layoutList, size: 20, color: colorScheme.primary),
@@ -1537,8 +1565,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                                   ],
                                 ),
                               ),
-                              const Divider(height: 1),
-                              // File list - content fills available space
+                              Divider(height: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
                               ConstrainedBox(
                                 constraints: BoxConstraints(
                                   maxHeight: contentHeight,
@@ -1546,30 +1573,26 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                                 ),
                                 child: ListView.builder(
                                   shrinkWrap: true,
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
                                   itemCount: download.files.length,
                                   itemBuilder: (context, index) {
                                     final file = download.files[index];
                                     return CheckboxListTile(
                                       value: selected[file.index] ?? file.selected,
                                       title: Text(file.name,
-                                          style: const TextStyle(fontSize: 13),
+                                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis),
                                       subtitle: Text(_formatSize(file.size),
-                                          style: TextStyle(
-                                              fontSize: 11,
-                                              color: colorScheme.onSurfaceVariant)),
+                                          style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant)),
                                       controlAffinity: ListTileControlAffinity.leading,
                                       dense: true,
-                                      onChanged: (v) =>
-                                          setDialogState(() => selected[file.index] = v ?? true),
+                                      onChanged: (v) => setDialogState(() => selected[file.index] = v ?? true),
                                     );
                                   },
                                 ),
                               ),
-                              const Divider(height: 1),
-                              // Actions
+                              Divider(height: 1, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
                                 child: Row(
@@ -1578,7 +1601,7 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                                     TextButton(
                                       onPressed: () => Navigator.of(ctx).pop(),
                                       style: TextButton.styleFrom(
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                                         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                                       ),
                                       child: const Text('关闭'),
@@ -1611,8 +1634,8 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
                                           }
                                         },
                                         style: FilledButton.styleFrom(
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
                                         ),
                                         child: const Text('保存'),
                                       ),
@@ -1635,23 +1658,28 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
     );
   }
 
-  /// 取消任务
   Future<void> _cancelTask(RemoteDownloadTaskModel task) async {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('取消任务'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('取消任务', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text('确定要取消离线下载任务"${task.displayName}"吗？'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('否')),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('否'),
+          ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style:
-                FilledButton.styleFrom(backgroundColor: colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('取消任务'),
           ),
         ],
@@ -1672,15 +1700,9 @@ class _RemoteDownloadPageState extends State<RemoteDownloadPage>
   }
 
   String _formatSize(int bytes) {
-    if (bytes <= 0) {
-      return '0 B';
-    }
-    if (bytes < 1024) {
-      return '$bytes B';
-    }
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     if (bytes < 1024 * 1024 * 1024) {
       return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     }
