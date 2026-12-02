@@ -22,53 +22,83 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
     final user = auth.user;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('个人资料')),
+      backgroundColor: theme.colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('个人资料', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: DesktopConstrained(
         child: ListView(
-        children: [
-          const SizedBox(height: 24),
-          _buildAvatarSection(context, user),
-          const SizedBox(height: 16),
-          _buildInfoTile(
-            context,
-            icon: Icons.badge_outlined,
-            title: '昵称',
-            value: user?.nickname ?? '',
-            onTap: () => _showEditNickDialog(context, user),
+          // 避让底部安全区
+          padding: EdgeInsets.only(
+            top: 24,
+            bottom: MediaQuery.paddingOf(context).bottom + 24,
           ),
-          _buildInfoTile(
-            context,
-            icon: Icons.email_outlined,
-            title: '邮箱',
-            value: user?.email ?? '',
-            onTap: null, // 邮箱不可修改
-          ),
-          _buildInfoTile(
-            context,
-            icon: Icons.group_outlined,
-            title: '用户组',
-            value: user?.group?.name ?? '',
-            onTap: null,
-          ),
-          _buildInfoTile(
-            context,
-            icon: Icons.calendar_today_outlined,
-            title: '注册时间',
-            value: _formatDate(user?.createdAt),
-            onTap: null,
-          ),
-        ],
+          children: [
+            _buildAvatarSection(context, user),
+            const SizedBox(height: 32),
+            
+            // 将信息项统一包裹在一个卡片中
+            Card(
+              elevation: 0,
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              color: theme.colorScheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+              ),
+              child: Column(
+                children: [
+                  _buildInfoTile(
+                    context,
+                    icon: Icons.badge_outlined,
+                    title: '昵称',
+                    value: user?.nickname ?? '',
+                    onTap: () => _showEditNickDialog(context, user),
+                  ),
+                  Divider(height: 1, indent: 56, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+                  _buildInfoTile(
+                    context,
+                    icon: Icons.email_outlined,
+                    title: '邮箱',
+                    value: user?.email ?? '',
+                    onTap: null, // 邮箱不可修改
+                  ),
+                  Divider(height: 1, indent: 56, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+                  _buildInfoTile(
+                    context,
+                    icon: Icons.group_outlined,
+                    title: '用户组',
+                    value: user?.group?.name ?? '',
+                    onTap: null,
+                  ),
+                  Divider(height: 1, indent: 56, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
+                  _buildInfoTile(
+                    context,
+                    icon: Icons.calendar_today_outlined,
+                    title: '注册时间',
+                    value: _formatDate(user?.createdAt),
+                    onTap: null,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildAvatarSection(BuildContext context, UserModel? user) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return Center(
       child: Stack(
@@ -81,7 +111,14 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
               decoration: BoxDecoration(
                 color: colorScheme.primary,
                 shape: BoxShape.circle,
-                border: Border.all(color: colorScheme.surface, width: 2),
+                border: Border.all(color: colorScheme.surface, width: 3),
+                boxShadow: [
+                  BoxShadow(
+                    color: colorScheme.primary.withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: _isUploadingAvatar
                   ? Padding(
@@ -98,8 +135,8 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                   : IconButton(
                       icon: Icon(Icons.camera_alt, size: 16, color: colorScheme.onPrimary),
                       onPressed: _showAvatarOptions,
-                      padding: const EdgeInsets.all(4),
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      padding: const EdgeInsets.all(6),
+                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                     ),
             ),
           ),
@@ -124,22 +161,39 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     required String value,
     VoidCallback? onTap,
   }) {
+    final theme = Theme.of(context);
     return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(value, style: Theme.of(context).textTheme.bodyMedium),
-      trailing: onTap != null ? const Icon(Icons.chevron_right) : null,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: Icon(icon, color: theme.colorScheme.primary),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
+      subtitle: Text(value, style: TextStyle(color: theme.hintColor, fontSize: 13)),
+      trailing: onTap != null ? const Icon(Icons.chevron_right, color: Colors.grey) : null,
       onTap: onTap,
     );
   }
 
   Future<void> _showAvatarOptions() async {
+    final theme = Theme.of(context);
     final result = await showModalBottomSheet<String>(
       context: context,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
             ListTile(
               leading: const Icon(Icons.photo_library),
               title: const Text('从相册选择'),
@@ -156,6 +210,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
               subtitle: const Text('根据邮箱自动生成头像'),
               onTap: () => Navigator.of(ctx).pop('gravatar'),
             ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -227,21 +282,30 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   }
 
   Future<void> _showEditNickDialog(BuildContext context, UserModel? user) async {
+    final theme = Theme.of(context);
     final controller = TextEditingController(text: user?.nickname ?? '');
     final formKey = GlobalKey<FormState>();
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('修改昵称'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('修改昵称', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Form(
           key: formKey,
           child: TextFormField(
             controller: controller,
             autofocus: true,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: '昵称',
               hintText: '请输入新昵称',
+              filled: true,
+              fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             ),
             validator: (v) {
               if (v == null || v.trim().isEmpty) return '昵称不能为空';
@@ -258,6 +322,9 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                 Navigator.of(ctx).pop(true);
               }
             },
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('确定'),
           ),
         ],

@@ -182,8 +182,15 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('应用设置')),
+      backgroundColor: theme.colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('应用设置', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : DesktopConstrained(
@@ -571,16 +578,18 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     final selected = await showDialog<Color>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('选择主题色'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('选择主题色', style: TextStyle(fontWeight: FontWeight.w600)),
         children: colors.map((c) {
           final isSelected = currentColor.toARGB32() == c.$2.toARGB32();
           return SimpleDialogOption(
             onPressed: () => Navigator.of(ctx).pop(c.$2),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Row(
               children: [
                 CircleAvatar(backgroundColor: c.$2, radius: 14),
-                const SizedBox(width: 12),
-                Expanded(child: Text(c.$1)),
+                const SizedBox(width: 16),
+                Expanded(child: Text(c.$1, style: const TextStyle(fontSize: 15))),
                 if (isSelected)
                   Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary),
               ],
@@ -592,11 +601,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
 
     if (selected == null || !mounted) return;
     if (!context.mounted) return;
-    // 立即更新本地主题
     await context.read<ThemeProvider>().setSeedColor(selected);
     if (!context.mounted) return;
 
-    // 同步到服务端
     final hex =
         '#${selected.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
     final success = await context
@@ -630,16 +637,18 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     final selected = await showDialog<AppThemeMode>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('深色模式'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('深色模式', style: TextStyle(fontWeight: FontWeight.w600)),
         children: options.map((opt) {
           final isSelected = currentMode == opt.$1;
           return SimpleDialogOption(
             onPressed: () => Navigator.of(ctx).pop(opt.$1),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Row(
               children: [
                 Icon(opt.$3),
-                const SizedBox(width: 12),
-                Expanded(child: Text(opt.$2)),
+                const SizedBox(width: 16),
+                Expanded(child: Text(opt.$2, style: const TextStyle(fontSize: 15))),
                 if (isSelected)
                   Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary),
               ],
@@ -665,11 +674,13 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     final selected = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('选择语言'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('选择语言', style: TextStyle(fontWeight: FontWeight.w600)),
         children: languages.map((l) {
           return SimpleDialogOption(
             onPressed: () => Navigator.of(ctx).pop(l.$1),
-            child: Text(l.$2),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            child: Text(l.$2, style: const TextStyle(fontSize: 15)),
           );
         }).toList(),
       ),
@@ -797,6 +808,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   }
 
   Future<void> _showGravatarMirrorUrlDialog(BuildContext context) async {
+    final theme = Theme.of(context);
     final controller = TextEditingController(text: _gravatarMirrorUrl);
     final presets = [
       'https://weavatar.com',
@@ -807,22 +819,32 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     final selected = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Gravatar 镜像地址'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Gravatar 镜像地址', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: controller,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: '镜像地址',
                 hintText: '例如: https://weavatar.com',
                 isDense: true,
+                filled: true,
+                fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              '常用镜像：',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '常用镜像：',
+                style: TextStyle(fontSize: 12, color: theme.hintColor),
+              ),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -832,6 +854,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                   .map(
                     (url) => ActionChip(
                       label: Text(url, style: const TextStyle(fontSize: 11)),
+                      backgroundColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      side: BorderSide.none,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       onPressed: () => controller.text = url,
                     ),
                   )
@@ -846,6 +871,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('确定'),
           ),
         ],
@@ -864,9 +892,11 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   }
 
   Future<void> _clearCache() async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('清空缓存'),
         content: const Text('确定要清空所有缓存吗？'),
         actions: [
@@ -877,7 +907,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('清空'),
           ),
@@ -911,6 +943,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('清空分享链接弹窗记录'),
         content: const Text(
           '将清空"已忽略"和"已打开"两类记录。\n清理后，复制之前忽略/打开过的链接会重新触发剪贴板提示。',
@@ -922,6 +955,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('清空'),
           ),
         ],
@@ -990,9 +1026,11 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   }
 
   Future<void> _clearLog() async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('清空日志'),
         content: const Text('确定要清空日志文件内容吗？此操作不可恢复。'),
         actions: [
@@ -1003,7 +1041,9 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('清空'),
           ),
@@ -1052,11 +1092,13 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
     final result = await showDialog<Level>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('日志级别'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('日志级别', style: TextStyle(fontWeight: FontWeight.w600)),
         children: levels.map((e) {
           final isSelected = _logLevel == e.$1;
           return SimpleDialogOption(
             onPressed: () => Navigator.pop(ctx, e.$1),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
             child: Row(
               children: [
                 Icon(
@@ -1068,8 +1110,8 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
                       ? Theme.of(ctx).colorScheme.primary
                       : Theme.of(ctx).hintColor,
                 ),
-                const SizedBox(width: 8),
-                Flexible(child: Text(e.$2)),
+                const SizedBox(width: 12),
+                Flexible(child: Text(e.$2, style: const TextStyle(fontSize: 15))),
               ],
             ),
           );

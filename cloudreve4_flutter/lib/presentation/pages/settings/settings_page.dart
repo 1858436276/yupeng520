@@ -17,6 +17,7 @@ import 'credit_history_page.dart';
 import 'quick_access_settings_page.dart';
 import '../../../router/app_router.dart';
 import 'package:cloudreve4_flutter/mkw_packager/generated/update_config.dart' as mkw_update;
+
 /// 设置主页
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -50,6 +51,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
     final user = auth.user;
     final settingProvider = context.watch<UserSettingProvider>();
@@ -58,8 +60,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final isLoading = settingProvider.isLoading;
 
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('设置'),
+        title: const Text('设置', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           if (isLoading)
             const Center(
@@ -78,86 +84,92 @@ class _SettingsPageState extends State<SettingsPage> {
               onPressed: _refresh,
               tooltip: '刷新',
             ),
+          const SizedBox(width: 8),
         ],
       ),
       body: DesktopConstrained(
         child: ListView(
-        children: [
-          _buildProfileCard(context, user, settings, capacity),
-          const SizedBox(height: 8),
-          _buildSection(
-            title: '账户与安全',
-            children: [
-              _SettingsTile(
-                icon: Icons.person_outline,
-                title: '个人资料',
-                subtitle: '修改昵称、头像',
-                onTap: () => _navigateTo(context, const ProfileEditPage()),
-              ),
-              _SettingsTile(
-                icon: Icons.security_outlined,
-                title: '安全设置',
-                subtitle: _securitySubtitle(settings),
-                onTap: () => _navigateTo(context, const SecuritySettingsPage()),
-              ),
-            ],
+          // 避让悬浮底栏
+          padding: EdgeInsets.only(
+            top: 8,
+            bottom: MediaQuery.paddingOf(context).bottom + 24,
           ),
-          _buildSection(
-            title: '偏好',
-            children: [
-              _SettingsTile(
-                icon: Icons.sync_outlined,
-                title: '文件同步',
-                subtitle: '本地与云端文件自动同步',
-                onTap: () => Navigator.of(context).pushNamed(RouteNames.syncSettings),
-              ),
-              _SettingsTile(
-                icon: Icons.apps_outlined,
-                title: '快捷入口',
-                subtitle: '自定义概览页快捷目录',
-                onTap: () => _navigateTo(context, const QuickAccessSettingsPage()),
-              ),
-              if (mkw_update.mkwShowUpdateEntry) _SettingsTile(
-                icon: Icons.folder_outlined,
-                title: '文件偏好',
-                subtitle: '版本保留、视图同步、分享可见性',
-                onTap: () => _navigateTo(context, const FilePreferencesPage()),
-              ),
-              if (mkw_update.mkwShowUpdateEntry) _SettingsTile(
-                icon: Icons.tune,
-                title: '应用设置',
-                subtitle: '缓存、主题、语言',
-                onTap: () => _navigateTo(context, const AppSettingsPage()),
-              ),
-            ],
-          ),
-          // Pro 功能区域（有数据时才显示）
-          if (settings != null) ..._buildProSections(context, settings),
-          _buildSection(
-            title: '关于',
-            children: [
-              if (mkw_update.mkwShowUpdateEntry) ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: const Text('应用名称'),
-                subtitle: const Text('小白云盘 V4.0'),
-              ),
-              if (mkw_update.mkwShowUpdateEntry) ListTile(
-                leading: const Icon(Icons.tag),
-                title: const Text('版本号'),
-                subtitle: Text(_appVersion.isEmpty ? '加载中...' : _appVersion),
-              ),
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: const Text('开发者'),
-                subtitle: const Text('余鹏 · qyudeng@aliyun.com'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          _buildLogoutButton(context, auth),
-          const SizedBox(height: 32),
-        ],
-      ),
+          children: [
+            _buildProfileCard(context, user, settings, capacity),
+            const SizedBox(height: 8),
+            _buildSection(
+              title: '账户与安全',
+              children: [
+                _SettingsTile(
+                  icon: Icons.person_outline,
+                  title: '个人资料',
+                  subtitle: '修改昵称、头像',
+                  onTap: () => _navigateTo(context, const ProfileEditPage()),
+                ),
+                _SettingsTile(
+                  icon: Icons.security_outlined,
+                  title: '安全设置',
+                  subtitle: _securitySubtitle(settings),
+                  onTap: () => _navigateTo(context, const SecuritySettingsPage()),
+                ),
+              ],
+            ),
+            _buildSection(
+              title: '偏好',
+              children: [
+                _SettingsTile(
+                  icon: Icons.sync_outlined,
+                  title: '文件同步',
+                  subtitle: '本地与云端文件自动同步',
+                  onTap: () => Navigator.of(context).pushNamed(RouteNames.syncSettings),
+                ),
+                _SettingsTile(
+                  icon: Icons.apps_outlined,
+                  title: '快捷入口',
+                  subtitle: '自定义概览页快捷目录',
+                  onTap: () => _navigateTo(context, const QuickAccessSettingsPage()),
+                ),
+                if (mkw_update.mkwShowUpdateEntry) _SettingsTile(
+                  icon: Icons.folder_outlined,
+                  title: '文件偏好',
+                  subtitle: '版本保留、视图同步、分享可见性',
+                  onTap: () => _navigateTo(context, const FilePreferencesPage()),
+                ),
+                if (mkw_update.mkwShowUpdateEntry) _SettingsTile(
+                  icon: Icons.tune,
+                  title: '应用设置',
+                  subtitle: '缓存、主题、语言',
+                  onTap: () => _navigateTo(context, const AppSettingsPage()),
+                ),
+              ],
+            ),
+            // Pro 功能区域（有数据时才显示）
+            if (settings != null) ..._buildProSections(context, settings),
+            _buildSection(
+              title: '关于',
+              children: [
+                if (mkw_update.mkwShowUpdateEntry) const ListTile(
+                  leading: Icon(Icons.info_outline),
+                  title: Text('应用名称'),
+                  subtitle: Text('小白云盘 V4.0'),
+                ),
+                if (mkw_update.mkwShowUpdateEntry) ListTile(
+                  leading: const Icon(Icons.tag),
+                  title: const Text('版本号'),
+                  subtitle: Text(_appVersion.isEmpty ? '加载中...' : _appVersion),
+                ),
+                const ListTile(
+                  leading: Icon(Icons.person_outline),
+                  title: Text('开发者'),
+                  subtitle: Text('余鹏 · qyudeng@aliyun.com'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+            _buildLogoutButton(context, auth),
+            const SizedBox(height: 32),
+          ],
+        ),
       ),
     );
   }
@@ -168,7 +180,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final hasStoragePacks = settings.storagePacks.isNotEmpty;
     final hasMembership = settings.groupExpires != null;
 
-    // 积分余额始终展示（包括 0），方便用户了解积分情况
     if (hasStoragePacks || hasMembership || settings.credit >= 0) {
       final children = <Widget>[];
       if (hasMembership) {
@@ -178,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: Text('到期: ${_formatDate(settings.groupExpires!)}'),
           trailing: TextButton(
             onPressed: () => _cancelMembership(context),
-            child: const Text('取消会员', style: TextStyle(color: Colors.red)),
+            child: Text('取消会员', style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ));
       }
@@ -208,12 +219,18 @@ class _SettingsPageState extends State<SettingsPage> {
     final colorScheme = theme.colorScheme;
 
     return Card(
+      elevation: 0,
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: InkWell(
         onTap: () => _navigateTo(context, const ProfileEditPage()),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           child: Column(
             children: [
               Row(
@@ -228,23 +245,24 @@ class _SettingsPageState extends State<SettingsPage> {
                           user?.nickname ?? '未登录',
                           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 4),
                         Text(
                           user?.email ?? '',
                           style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                         ),
                         if (user?.group != null) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: colorScheme.primaryContainer,
+                              color: colorScheme.primaryContainer.withValues(alpha: 0.6),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
                               user!.group!.name,
                               style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.onPrimaryContainer,
+                                color: colorScheme.primary,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
@@ -252,11 +270,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       ],
                     ),
                   ),
-                  const Icon(Icons.chevron_right),
+                  const Icon(Icons.chevron_right, color: Colors.grey),
                 ],
               ),
               if (capacity != null) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 _buildStorageBar(context, capacity),
               ],
             ],
@@ -288,19 +306,20 @@ class _SettingsPageState extends State<SettingsPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('存储空间', style: theme.textTheme.bodySmall),
+            Text('存储空间', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
             Text('$usedText / $totalText', style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
             )),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: (percent / 100).clamp(0.0, 1.0),
             minHeight: 6,
             backgroundColor: colorScheme.surfaceContainerHighest,
+            valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
           ),
         ),
       ],
@@ -308,24 +327,31 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildSection({required String title, required List<Widget> children}) {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Text(
               title,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.primary,
+                color: theme.colorScheme.primary,
               ),
             ),
           ),
           Card(
+            elevation: 0,
             margin: const EdgeInsets.symmetric(horizontal: 16),
+            color: theme.colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+            ),
             child: Column(children: children),
           ),
         ],
@@ -334,16 +360,17 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _buildLogoutButton(BuildContext context, AuthProvider auth) {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: OutlinedButton.icon(
         onPressed: () => _confirmLogout(context, auth),
-        icon: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
-        label: Text('退出登录', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        icon: Icon(Icons.logout, color: theme.colorScheme.error),
+        label: Text('退出登录', style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600)),
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 48),
-          side: BorderSide(color: Theme.of(context).colorScheme.error.withValues(alpha: 0.3)),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          minimumSize: const Size(double.infinity, 50),
+          side: BorderSide(color: theme.colorScheme.error.withValues(alpha: 0.3)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
       ),
     );
@@ -364,9 +391,14 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _showStoragePacks(BuildContext context, List<StoragePack> packs) {
+    final theme = Theme.of(context);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) => DraggableScrollableSheet(
         initialChildSize: 0.5,
         minChildSize: 0.3,
@@ -378,30 +410,37 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text('存储包', style: Theme.of(ctx).textTheme.titleMedium),
+              child: Text('存储包', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
             ),
             ...packs.map((pack) => Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 12),
+              color: theme.colorScheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+              ),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(pack.name, style: Theme.of(ctx).textTheme.titleSmall),
-                        Text(_formatBytes(pack.size), style: Theme.of(ctx).textTheme.labelLarge),
+                        Text(pack.name, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+                        Text(_formatBytes(pack.size), style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.bold)),
                       ],
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Text(
                       '激活: ${_formatDate(pack.activeSince)}'
                       '${pack.expireAt != null ? " · 到期: ${_formatDate(pack.expireAt!)}" : " · 永久"}',
-                      style: Theme.of(ctx).textTheme.bodySmall,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
                     ),
                     if (pack.isExpired) ...[
-                      const SizedBox(height: 4),
-                      Text('已过期', style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12)),
+                      const SizedBox(height: 6),
+                      Text('已过期', style: TextStyle(color: theme.colorScheme.error, fontSize: 12, fontWeight: FontWeight.bold)),
                     ],
                   ],
                 ),
@@ -416,16 +455,22 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // ---- 取消会员 ----
   Future<void> _cancelMembership(BuildContext context) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('取消会员'),
         content: const Text('确定要取消当前会员吗？取消后将失去会员权益。'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('确认取消'),
           ),
         ],
@@ -444,7 +489,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-
   Future<void> _navigateTo(BuildContext context, Widget page) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
     if (!context.mounted) return;
@@ -454,16 +498,22 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _confirmLogout(BuildContext context, AuthProvider auth) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('退出登录'),
         content: const Text('确定要退出当前账号吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('退出'),
           ),
         ],
@@ -504,11 +554,12 @@ class _SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-      trailing: const Icon(Icons.chevron_right),
+      leading: Icon(icon, color: theme.colorScheme.onSurfaceVariant),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
+      subtitle: Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor)),
+      trailing: const Icon(Icons.chevron_right, color: Colors.grey),
       onTap: onTap,
     );
   }

@@ -72,84 +72,157 @@ class _CreditHistoryPageState extends State<CreditHistoryPage> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('积分记录')),
+      backgroundColor: colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('积分记录', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: DesktopConstrained(
         child: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _refresh,
-              child: CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        children: [
-                          Text(
-                            '${widget.currentCredit}',
-                            style: theme.textTheme.displaySmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.primary,
+            ? const Center(child: CircularProgressIndicator())
+            : RefreshIndicator(
+                onRefresh: _refresh,
+                color: colorScheme.primary,
+                child: CustomScrollView(
+                  slivers: [
+                    // 顶部当前积分卡片
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                        child: Card(
+                          elevation: 0,
+                          color: colorScheme.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Column(
+                              children: [
+                                Text(
+                                  '${widget.currentCredit}',
+                                  style: theme.textTheme.displaySmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '当前积分',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text('当前积分', style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          )),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                  if (_changes.isEmpty)
-                    const SliverFillRemaining(
-                      child: Center(child: Text('暂无积分记录', style: TextStyle(color: Colors.grey))),
-                    )
-                  else ...[
-                    SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          if (index == _changes.length) {
-                            return _hasMore
-                                ? Padding(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Center(
-                                      child: _isLoadingMore
-                                          ? const CircularProgressIndicator()
-                                          : TextButton(
-                                              onPressed: _loadMore,
-                                              child: const Text('加载更多'),
-                                            ),
-                                    ),
-                                  )
-                                : const SizedBox.shrink();
-                          }
-
-                          final change = _changes[index];
-                          final isPositive = change.diff > 0;
-
-                          return ListTile(
-                            leading: Icon(
-                              isPositive ? Icons.add_circle_outline : Icons.remove_circle_outline,
-                              color: isPositive ? Colors.green : Colors.red,
-                            ),
-                            title: Text(change.reasonLabel),
-                            subtitle: Text(_formatDateTime(change.changedAt)),
-                            trailing: Text(
-                              '${isPositive ? "+" : ""}${change.diff}',
-                              style: TextStyle(
-                                color: isPositive ? Colors.green : Colors.red,
-                                fontWeight: FontWeight.bold,
+                    
+                    if (_changes.isEmpty)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(20),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(Icons.receipt_long_outlined, size: 48, color: colorScheme.outline),
                               ),
-                            ),
-                          );
-                        },
-                        childCount: _changes.length + 1,
+                              const SizedBox(height: 16),
+                              Text('暂无积分记录', style: TextStyle(color: theme.hintColor)),
+                            ],
+                          ),
+                        ),
+                      )
+                    else ...[
+                      // 积分变动列表
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        sliver: SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                              if (index == _changes.length) {
+                                return _hasMore
+                                    ? Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 16),
+                                        child: Center(
+                                          child: _isLoadingMore
+                                              ? const CircularProgressIndicator()
+                                              : OutlinedButton(
+                                                  onPressed: _loadMore,
+                                                  style: OutlinedButton.styleFrom(
+                                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                                  ),
+                                                  child: const Text('加载更多'),
+                                                ),
+                                        ),
+                                      )
+                                    : const SizedBox.shrink();
+                              }
+
+                              final change = _changes[index];
+                              final isPositive = change.diff > 0;
+
+                              return Card(
+                                elevation: 0,
+                                margin: const EdgeInsets.only(bottom: 8),
+                                color: colorScheme.surface,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                                ),
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                                  leading: Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: (isPositive ? Colors.green : colorScheme.error).withValues(alpha: 0.1),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      isPositive ? Icons.add : Icons.remove,
+                                      color: isPositive ? Colors.green : colorScheme.error,
+                                      size: 20,
+                                    ),
+                                  ),
+                                  title: Text(change.reasonLabel, style: const TextStyle(fontWeight: FontWeight.w500)),
+                                  subtitle: Text(
+                                    _formatDateTime(change.changedAt),
+                                    style: TextStyle(color: theme.hintColor, fontSize: 12),
+                                  ),
+                                  trailing: Text(
+                                    '${isPositive ? "+" : ""}${change.diff}',
+                                    style: TextStyle(
+                                      color: isPositive ? Colors.green : colorScheme.error,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            childCount: _changes.length + 1,
+                          ),
+                        ),
                       ),
+                    ],
+                    // 底部避让安全区
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
       ),
     );
   }

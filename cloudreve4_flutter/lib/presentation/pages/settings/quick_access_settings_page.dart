@@ -8,17 +8,44 @@ import 'package:provider/provider.dart';
 class QuickAccessSettingsPage extends StatelessWidget {
   const QuickAccessSettingsPage({super.key});
 
+  // 统一的输入框装饰
+  InputDecoration _buildInputDecoration(BuildContext context, String label, String hint) {
+    final theme = Theme.of(context);
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      filled: true,
+      fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final provider = context.watch<QuickAccessProvider>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('快捷入口')),
+      backgroundColor: theme.colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('快捷入口', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: ListView(
+        // 避让底部悬浮栏
+        padding: EdgeInsets.only(
+          top: 8,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             child: Text(
               '自定义概览页中显示的快捷目录入口。默认入口不可删除，但可编辑路径和调整顺序。',
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.hintColor),
@@ -28,29 +55,39 @@ class QuickAccessSettingsPage extends StatelessWidget {
             ...List.generate(provider.items.length, (index) {
               final item = provider.items[index];
               return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                elevation: 0,
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                color: theme.colorScheme.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                ),
                 child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   leading: Container(
-                    width: 40,
-                    height: 40,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
-                      color: item.color.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(10),
+                      color: item.color.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(item.icon, size: 20, color: item.color.darken(0.3)),
                   ),
                   title: Row(
                     children: [
-                      Text(item.label),
+                      Text(item.label, style: const TextStyle(fontWeight: FontWeight.w500)),
                       if (item.isDefault) ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
+                            color: theme.colorScheme.primaryContainer.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(6),
                           ),
-                          child: Text('默认', style: TextStyle(fontSize: 10, color: theme.colorScheme.primary, fontWeight: FontWeight.w600)),
+                          child: Text(
+                            '默认',
+                            style: TextStyle(fontSize: 10, color: theme.colorScheme.primary, fontWeight: FontWeight.bold),
+                          ),
                         ),
                       ],
                     ],
@@ -60,22 +97,25 @@ class QuickAccessSettingsPage extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        icon: Icon(LucideIcons.chevronUp, size: 18),
+                        icon: const Icon(LucideIcons.chevronUp, size: 18),
                         onPressed: index > 0 ? () => provider.moveItem(index, index - 1) : null,
                         tooltip: '上移',
                         visualDensity: VisualDensity.compact,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                       IconButton(
-                        icon: Icon(LucideIcons.chevronDown, size: 18),
+                        icon: const Icon(LucideIcons.chevronDown, size: 18),
                         onPressed: index < provider.items.length - 1 ? () => provider.moveItem(index, index + 1) : null,
                         tooltip: '下移',
                         visualDensity: VisualDensity.compact,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                       IconButton(
-                        icon: Icon(LucideIcons.pencil, size: 16),
+                        icon: const Icon(LucideIcons.pencil, size: 16),
                         onPressed: () => _editItem(context, provider, index),
                         tooltip: '编辑',
                         visualDensity: VisualDensity.compact,
+                        color: theme.colorScheme.primary,
                       ),
                       if (!item.isDefault)
                         IconButton(
@@ -92,7 +132,7 @@ class QuickAccessSettingsPage extends StatelessWidget {
                 ),
               );
             }),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -100,14 +140,22 @@ class QuickAccessSettingsPage extends StatelessWidget {
                 Expanded(
                   child: FilledButton.icon(
                     icon: const Icon(LucideIcons.plus, size: 18),
-                    label: const Text('新增快捷入口'),
+                    label: const Text('新增快捷入口', style: TextStyle(fontWeight: FontWeight.w600)),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     onPressed: () => _addItem(context, provider),
                   ),
                 ),
                 const SizedBox(width: 12),
                 OutlinedButton.icon(
                   icon: const Icon(LucideIcons.rotateCcw, size: 16),
-                  label: const Text('恢复默认'),
+                  label: const Text('恢复默认', style: TextStyle(fontWeight: FontWeight.w600)),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  ),
                   onPressed: () {
                     provider.resetToDefaults();
                     ToastHelper.success('已恢复默认设置');
@@ -130,18 +178,19 @@ class QuickAccessSettingsPage extends StatelessWidget {
     final result = await showDialog<_EditResult>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('编辑快捷入口'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('编辑快捷入口', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: labelController,
-              decoration: const InputDecoration(labelText: '名称', hintText: '例如: 图片'),
+              decoration: _buildInputDecoration(ctx, '名称', '例如: 图片'),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             TextField(
               controller: pathController,
-              decoration: const InputDecoration(labelText: '目录路径', hintText: '例如: /Images'),
+              decoration: _buildInputDecoration(ctx, '目录路径', '例如: /Images'),
             ),
           ],
         ),
@@ -149,6 +198,9 @@ class QuickAccessSettingsPage extends StatelessWidget {
           TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(_EditResult(labelController.text, pathController.text)),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('确定'),
           ),
         ],
@@ -178,8 +230,10 @@ class QuickAccessSettingsPage extends StatelessWidget {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            final theme = Theme.of(ctx);
             return AlertDialog(
-              title: const Text('新增快捷入口'),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: const Text('新增快捷入口', style: TextStyle(fontWeight: FontWeight.w600)),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -187,16 +241,16 @@ class QuickAccessSettingsPage extends StatelessWidget {
                   children: [
                     TextField(
                       controller: labelController,
-                      decoration: const InputDecoration(labelText: '名称', hintText: '例如: 图片'),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: pathController,
-                      decoration: const InputDecoration(labelText: '目录路径', hintText: '例如: /Images'),
+                      decoration: _buildInputDecoration(ctx, '名称', '例如: 图片'),
                     ),
                     const SizedBox(height: 16),
-                    Text('图标', style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: Theme.of(ctx).hintColor)),
-                    const SizedBox(height: 8),
+                    TextField(
+                      controller: pathController,
+                      decoration: _buildInputDecoration(ctx, '目录路径', '例如: /Images'),
+                    ),
+                    const SizedBox(height: 20),
+                    Text('选择图标', style: theme.textTheme.labelMedium?.copyWith(color: theme.hintColor)),
+                    const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -205,23 +259,27 @@ class QuickAccessSettingsPage extends StatelessWidget {
                         return GestureDetector(
                           onTap: () => setDialogState(() => selectedIcon = icon),
                           child: Container(
-                            width: 40,
-                            height: 40,
+                            width: 42,
+                            height: 42,
                             decoration: BoxDecoration(
-                              color: isSelected ? Theme.of(ctx).colorScheme.primary.withValues(alpha: 0.15) : null,
-                              borderRadius: BorderRadius.circular(10),
+                              color: isSelected ? theme.colorScheme.primaryContainer.withValues(alpha: 0.5) : theme.colorScheme.surface,
+                              borderRadius: BorderRadius.circular(12),
                               border: isSelected
-                                  ? Border.all(color: Theme.of(ctx).colorScheme.primary, width: 2)
-                                  : Border.all(color: Theme.of(ctx).dividerColor),
+                                  ? Border.all(color: theme.colorScheme.primary, width: 2)
+                                  : Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4), width: 1),
                             ),
-                            child: Icon(icon, size: 20, color: isSelected ? Theme.of(ctx).colorScheme.primary : Theme.of(ctx).hintColor),
+                            child: Icon(
+                              icon,
+                              size: 20,
+                              color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         );
                       }).toList(),
                     ),
-                    const SizedBox(height: 16),
-                    Text('颜色', style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: Theme.of(ctx).hintColor)),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 20),
+                    Text('选择颜色', style: theme.textTheme.labelMedium?.copyWith(color: theme.hintColor)),
+                    const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -237,7 +295,7 @@ class QuickAccessSettingsPage extends StatelessWidget {
                               borderRadius: BorderRadius.circular(10),
                               border: isSelected
                                   ? Border.all(color: color.darken(0.2), width: 3)
-                                  : null,
+                                  : Border.all(color: Colors.transparent, width: 3),
                             ),
                             child: isSelected
                                 ? Icon(LucideIcons.check, size: 18, color: color.darken(0.3))
@@ -258,6 +316,9 @@ class QuickAccessSettingsPage extends StatelessWidget {
                     selectedIcon,
                     selectedColor,
                   )),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  ),
                   child: const Text('添加'),
                 ),
               ],

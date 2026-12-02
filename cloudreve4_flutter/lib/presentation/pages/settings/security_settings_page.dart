@@ -30,100 +30,120 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final provider = context.watch<UserSettingProvider>();
     final settings = provider.settings;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('安全设置')),
+      backgroundColor: theme.colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('安全设置', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: DesktopConstrained(
         child: ListView(
-        children: [
-          _buildSection(
-            title: '密码',
-            children: [
-              ListTile(
-                leading: const Icon(Icons.lock_outline),
-                title: const Text('修改密码'),
-                subtitle: Text(settings?.passwordless == true ? '当前使用无密码登录' : '修改账户密码'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _showChangePasswordDialog(context),
-              ),
-            ],
+          // 避让底部安全区（虽然二级页面没有悬浮底栏，但加上更稳妥）
+          padding: EdgeInsets.only(
+            top: 8,
+            bottom: MediaQuery.paddingOf(context).bottom + 24,
           ),
-          _buildSection(
-            title: '两步验证',
-            children: [
-              SwitchListTile(
-                secondary: Icon(
-                  settings?.twoFaEnabled == true ? Icons.shield : Icons.shield_outlined,
-                ),
-                title: const Text('两步验证 (2FA)'),
-                subtitle: Text(
-                  settings?.twoFaEnabled == true ? '已启用 — 登录时需要验证码' : '未启用',
-                ),
-                value: settings?.twoFaEnabled ?? false,
-                onChanged: (value) {
-                  if (value) {
-                    _showEnable2FADialog(context);
-                  } else {
-                    _showDisable2FADialog(context);
-                  }
-                },
-              ),
-            ],
-          ),
-          _buildSection(
-            title: 'Passkey',
-            children: [
-              ListTile(
-                leading: const Icon(Icons.vpn_key_outlined),
-                title: Text('Passkey (${settings?.passkeys.length ?? 0})'),
-                subtitle: settings?.passkeys.isEmpty ?? true
-                    ? const Text('未注册任何 Passkey')
-                    : Text('已注册 ${settings!.passkeys.length} 个 Passkey'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _showPasskeyList(context, settings),
-              ),
-            ],
-          ),
-          _buildSection(
-            title: '已关联账号',
-            children: _buildOpenIdTiles(context, settings),
-          ),
-          _buildSection(
-            title: '已授权应用',
-            children: _buildOAuthGrantTiles(context, settings),
-          ),
-          if (settings?.loginActivity.isNotEmpty ?? false)
+          children: [
             _buildSection(
-              title: '登录活动',
-              children: _buildLoginActivityTiles(settings!),
+              title: '密码',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('修改密码', style: TextStyle(fontWeight: FontWeight.w500)),
+                  subtitle: Text(settings?.passwordless == true ? '当前使用无密码登录' : '修改账户密码'),
+                  trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                  onTap: () => _showChangePasswordDialog(context),
+                ),
+              ],
             ),
-        ],
+            _buildSection(
+              title: '两步验证',
+              children: [
+                SwitchListTile(
+                  secondary: Icon(
+                    settings?.twoFaEnabled == true ? Icons.shield : Icons.shield_outlined,
+                    color: settings?.twoFaEnabled == true ? theme.colorScheme.primary : null,
+                  ),
+                  title: const Text('两步验证 (2FA)', style: TextStyle(fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                    settings?.twoFaEnabled == true ? '已启用 — 登录时需要验证码' : '未启用',
+                  ),
+                  value: settings?.twoFaEnabled ?? false,
+                  onChanged: (value) {
+                    if (value) {
+                      _showEnable2FADialog(context);
+                    } else {
+                      _showDisable2FADialog(context);
+                    }
+                  },
+                ),
+              ],
+            ),
+            _buildSection(
+              title: 'Passkey',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.vpn_key_outlined),
+                  title: Text('Passkey (${settings?.passkeys.length ?? 0})', style: const TextStyle(fontWeight: FontWeight.w500)),
+                  subtitle: settings?.passkeys.isEmpty ?? true
+                      ? const Text('未注册任何 Passkey')
+                      : Text('已注册 ${settings!.passkeys.length} 个 Passkey'),
+                  trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                  onTap: () => _showPasskeyList(context, settings),
+                ),
+              ],
+            ),
+            _buildSection(
+              title: '已关联账号',
+              children: _buildOpenIdTiles(context, settings),
+            ),
+            _buildSection(
+              title: '已授权应用',
+              children: _buildOAuthGrantTiles(context, settings),
+            ),
+            if (settings?.loginActivity.isNotEmpty ?? false)
+              _buildSection(
+                title: '登录活动',
+                children: _buildLoginActivityTiles(settings!),
+              ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildSection({required String title, required List<Widget> children}) {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Text(
               title,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.primary,
+                color: theme.colorScheme.primary,
               ),
             ),
           ),
           Card(
+            elevation: 0,
             margin: const EdgeInsets.symmetric(horizontal: 16),
+            color: theme.colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+            ),
             child: Column(children: children),
           ),
         ],
@@ -131,8 +151,24 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
     );
   }
 
+  // 统一的输入框装饰
+  InputDecoration _buildInputDecoration(BuildContext context, String label) {
+    final theme = Theme.of(context);
+    return InputDecoration(
+      labelText: label,
+      filled: true,
+      fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    );
+  }
+
   // ---- 修改密码 ----
   Future<void> _showChangePasswordDialog(BuildContext context) async {
+    final theme = Theme.of(context);
     final currentCtrl = TextEditingController();
     final newCtrl = TextEditingController();
     final confirmCtrl = TextEditingController();
@@ -144,7 +180,8 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('修改密码'),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('修改密码', style: TextStyle(fontWeight: FontWeight.w600)),
           content: Form(
             key: formKey,
             child: Column(
@@ -153,23 +190,21 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
                 TextFormField(
                   controller: currentCtrl,
                   obscureText: obscureCurrent,
-                  decoration: InputDecoration(
-                    labelText: '当前密码',
+                  decoration: _buildInputDecoration(ctx, '当前密码').copyWith(
                     suffixIcon: IconButton(
-                      icon: Icon(obscureCurrent ? Icons.visibility_off : Icons.visibility),
+                      icon: Icon(obscureCurrent ? Icons.visibility_off : Icons.visibility, size: 20),
                       onPressed: () => setDialogState(() => obscureCurrent = !obscureCurrent),
                     ),
                   ),
                   validator: (v) => (v == null || v.isEmpty) ? '请输入当前密码' : null,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: newCtrl,
                   obscureText: obscureNew,
-                  decoration: InputDecoration(
-                    labelText: '新密码',
+                  decoration: _buildInputDecoration(ctx, '新密码').copyWith(
                     suffixIcon: IconButton(
-                      icon: Icon(obscureNew ? Icons.visibility_off : Icons.visibility),
+                      icon: Icon(obscureNew ? Icons.visibility_off : Icons.visibility, size: 20),
                       onPressed: () => setDialogState(() => obscureNew = !obscureNew),
                     ),
                   ),
@@ -180,11 +215,11 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
                     return null;
                   },
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: confirmCtrl,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: '确认新密码'),
+                  decoration: _buildInputDecoration(ctx, '确认新密码'),
                   validator: (v) {
                     if (v != newCtrl.text) return '两次输入的密码不一致';
                     return null;
@@ -201,6 +236,9 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
                   Navigator.of(ctx).pop(true);
                 }
               },
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               child: const Text('确定'),
             ),
           ],
@@ -253,11 +291,10 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
 
   // ---- 启用2FA ----
   Future<void> _showEnable2FADialog(BuildContext context) async {
+    final theme = Theme.of(context);
     final codeCtrl = TextEditingController();
     String secret = '';
     try {
-      // UserSettingService.prepare2FA() 正常会直接返回 Cloudreve data 字段里的 TOTP secret。
-      // 兼容旧实现：如果返回的是原始 JSON 字符串，也尝试从 data/secret 字段提取。
       final prepared = await context.read<UserSettingProvider>().prepare2FA();
       secret = _normalizeTwoFactorSecret(prepared);
     } catch (e) {
@@ -276,7 +313,8 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('启用两步验证'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('启用两步验证', style: TextStyle(fontWeight: FontWeight.w600)),
         content: SizedBox(
           width: MediaQuery.of(ctx).size.width >= 1000 ? MediaQuery.of(ctx).size.width * 0.4 : MediaQuery.of(ctx).size.width * 0.8,
           child: SingleChildScrollView(
@@ -290,7 +328,8 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
                   ),
                   child: QrImageView(
                     data: otpAuthUri,
@@ -299,23 +338,23 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
                     backgroundColor: Colors.white,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 const Text('或手动输入密钥：'),
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
+                    color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: SelectableText(
                     textAlign: TextAlign.center,
                     secret,
-                    style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 13),
+                    style: const TextStyle(fontFamily: 'SourceCodePro', fontSize: 14, fontWeight: FontWeight.w500),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 const Text('2. 输入验证器显示的6位验证码：'),
                 const SizedBox(height: 8),
                 TextField(
@@ -324,10 +363,11 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
                   textAlign: TextAlign.center,
                   maxLength: 6,
                   autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: '验证码',
+                  decoration: _buildInputDecoration(ctx, '验证码').copyWith(
                     counterText: '',
+                    hintText: '000000',
                   ),
+                  style: const TextStyle(fontSize: 18, letterSpacing: 4, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -351,6 +391,9 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
                 ToastHelper.failure('启用失败，请检查验证码是否正确');
               }
             },
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('启用'),
           ),
         ],
@@ -360,23 +403,30 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
 
   // ---- 禁用2FA ----
   Future<void> _showDisable2FADialog(BuildContext context) async {
+    final theme = Theme.of(context);
     final codeCtrl = TextEditingController();
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('禁用两步验证'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('禁用两步验证', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('请输入当前验证器显示的6位验证码以确认禁用：'),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             TextField(
               controller: codeCtrl,
               keyboardType: TextInputType.number,
               maxLength: 6,
               autofocus: true,
-              decoration: const InputDecoration(labelText: '验证码', counterText: ''),
+              textAlign: TextAlign.center,
+              decoration: _buildInputDecoration(ctx, '验证码').copyWith(
+                counterText: '',
+                hintText: '000000',
+              ),
+              style: const TextStyle(fontSize: 18, letterSpacing: 4, fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -384,7 +434,11 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('禁用'),
           ),
         ],
@@ -405,11 +459,15 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
 
   // ---- Passkey 列表 ----
   void _showPasskeyList(BuildContext context, UserSettingModel? settings) {
+    final theme = Theme.of(context);
     final passkeys = settings?.passkeys ?? [];
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => DraggableScrollableSheet(
         initialChildSize: 0.4,
         minChildSize: 0.2,
@@ -417,10 +475,11 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
         expand: false,
         builder: (ctx, controller) => ListView(
           controller: controller,
+          padding: const EdgeInsets.only(bottom: 24),
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('Passkey 管理', style: Theme.of(ctx).textTheme.titleMedium),
+              padding: const EdgeInsets.all(20),
+              child: Text('Passkey 管理', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
             ),
             if (passkeys.isEmpty)
               const Padding(
@@ -429,17 +488,22 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
               )
             else
               ...passkeys.map((pk) => ListTile(
-                    leading: const Icon(Icons.vpn_key),
-                    title: Text(pk.name),
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.vpn_key, color: theme.colorScheme.primary, size: 20),
+                    ),
+                    title: Text(pk.name, style: const TextStyle(fontWeight: FontWeight.w500)),
                     subtitle: Text('创建于 ${_formatDate(pk.createdAt)}'
                         '${pk.usedAt != null ? ' · 最后使用 ${_formatDate(pk.usedAt!)}' : ''}'),
                     trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
                       onPressed: () => _deletePasskey(ctx, pk),
                     ),
                   )),
-            // 注册新Passkey暂不实现，Flutter端WebAuthn支持有限
-            // 后续批次实现
           ],
         ),
       ),
@@ -447,16 +511,22 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
   }
 
   Future<void> _deletePasskey(BuildContext context, PasskeyModel passkey) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('删除 Passkey'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('删除 Passkey', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text('确定要删除 "${passkey.name}" 吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('删除'),
           ),
         ],
@@ -480,10 +550,10 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
     final openIds = settings?.openId ?? [];
     if (openIds.isEmpty) {
       return [
-        ListTile(
-          leading: const Icon(Icons.link_off),
-          title: const Text('暂无关联账号'),
-          subtitle: const Text('未关联任何第三方账号'),
+        const ListTile(
+          leading: Icon(Icons.link_off),
+          title: Text('暂无关联账号'),
+          subtitle: Text('未关联任何第三方账号'),
         ),
       ];
     }
@@ -493,7 +563,7 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
               title: Text(oid.providerName),
               subtitle: Text('关联于 ${_formatDate(oid.linkedAt)}'),
               trailing: IconButton(
-                icon: const Icon(Icons.link_off, color: Colors.red),
+                icon: Icon(Icons.link_off, color: Theme.of(context).colorScheme.error),
                 onPressed: () => _unlinkOpenId(context, oid),
               ),
             ))
@@ -501,16 +571,22 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
   }
 
   Future<void> _unlinkOpenId(BuildContext context, OpenIdProvider oid) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('解绑账号'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('解绑账号', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text('确定要解绑 ${oid.providerName} 吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('解绑'),
           ),
         ],
@@ -542,10 +618,10 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
     final grants = settings?.oauthGrants ?? [];
     if (grants.isEmpty) {
       return [
-        ListTile(
-          leading: const Icon(Icons.apps_outage),
-          title: const Text('暂无授权应用'),
-          subtitle: const Text('未授权任何第三方应用'),
+        const ListTile(
+          leading: Icon(Icons.apps_outage),
+          title: Text('暂无授权应用'),
+          subtitle: Text('未授权任何第三方应用'),
         ),
       ];
     }
@@ -554,12 +630,12 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
               leading: grant.clientLogo != null
                   ? CircleAvatar(backgroundImage: NetworkImage(grant.clientLogo!))
                   : const CircleAvatar(child: Icon(Icons.apps)),
-              title: Text(grant.clientName),
+              title: Text(grant.clientName, style: const TextStyle(fontWeight: FontWeight.w500)),
               subtitle: Text(grant.lastUsedAt != null
                   ? '最后使用 ${_formatDate(grant.lastUsedAt!)}'
                   : '权限: ${grant.scopes.join(", ")}'),
               trailing: IconButton(
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
                 onPressed: () => _revokeOAuth(context, grant),
               ),
             ))
@@ -567,16 +643,22 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
   }
 
   Future<void> _revokeOAuth(BuildContext context, OAuthGrant grant) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('撤销授权'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('撤销授权', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text('确定要撤销 "${grant.clientName}" 的授权吗？'),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('撤销'),
           ),
         ],
@@ -612,11 +694,12 @@ class _SecuritySettingsPageState extends State<SecuritySettingsPage> {
       final iconColor = activity.success ? Colors.green : Colors.red;
       return ListTile(
         leading: Icon(icon, color: iconColor),
-        title: Text(activity.loginMethodName),
+        title: Text(activity.loginMethodName, style: const TextStyle(fontWeight: FontWeight.w500)),
         subtitle: Text(
           '${_formatDate(activity.createdAt)}'
           '\n${activity.os} · ${activity.browser}'
           '${activity.ip.isNotEmpty ? " · ${activity.ip}" : ""}',
+          style: TextStyle(color: Theme.of(context).hintColor),
         ),
         isThreeLine: true,
       );
