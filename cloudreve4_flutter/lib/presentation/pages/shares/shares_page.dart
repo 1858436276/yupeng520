@@ -107,6 +107,7 @@ class _SharesPageState extends State<SharesPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('删除分享'),
         content: Text('确定删除分享 "${share.name}" 吗？'),
         actions: [
@@ -116,7 +117,11 @@ class _SharesPageState extends State<SharesPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('删除'),
           ),
         ],
@@ -135,7 +140,6 @@ class _SharesPageState extends State<SharesPage> {
       }
     }
   }
-
 
   int _decodeSharePermissionMask(String? encoded) {
     const values = <String, int>{
@@ -600,6 +604,7 @@ class _SharesPageState extends State<SharesPage> {
                       },
                     ),
               filled: true,
+              fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -690,6 +695,7 @@ class _SharesPageState extends State<SharesPage> {
       String? suffix,
       bool obscure = false,
     }) {
+      final theme = Theme.of(context);
       return TextField(
         controller: controller,
         obscureText: obscure,
@@ -699,6 +705,7 @@ class _SharesPageState extends State<SharesPage> {
           hintText: hint,
           suffixText: suffix,
           filled: true,
+          fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide.none,
@@ -708,11 +715,20 @@ class _SharesPageState extends State<SharesPage> {
     }
 
     List<Widget> buildShareFormChildren(StateSetter update) {
+      final theme = Theme.of(context);
+      final inputBorder = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      );
+
       return [
         TextField(
           decoration: InputDecoration(
             labelText: '文件名',
             prefixIcon: const Icon(LucideIcons.fileText),
+            filled: true,
+            fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+            border: inputBorder,
             suffixIcon: IconButton(
               icon: const Icon(LucideIcons.copy, size: 18),
               onPressed: () {
@@ -730,6 +746,9 @@ class _SharesPageState extends State<SharesPage> {
           decoration: InputDecoration(
             labelText: '分享链接',
             prefixIcon: const Icon(LucideIcons.link),
+            filled: true,
+            fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+            border: inputBorder,
             suffixIcon: IconButton(
               icon: const Icon(LucideIcons.copy, size: 18),
               onPressed: () {
@@ -838,7 +857,7 @@ class _SharesPageState extends State<SharesPage> {
             showDragHandle: true,
             backgroundColor: sheetBackground,
             shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
             ),
             builder: (sheetContext) => StatefulBuilder(
               builder: (sheetContext, update) {
@@ -906,6 +925,9 @@ class _SharesPageState extends State<SharesPage> {
                                     Navigator.of(sheetContext).pop(true);
                                   }
                                 },
+                                style: FilledButton.styleFrom(
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                ),
                                 child: const Text('保存'),
                               ),
                             ],
@@ -924,6 +946,7 @@ class _SharesPageState extends State<SharesPage> {
             builder: (dialogContext) => StatefulBuilder(
               builder: (dialogContext, update) {
                 return AlertDialog(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                   titlePadding: const EdgeInsets.fromLTRB(24, 20, 12, 0),
                   contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
                   title: Row(
@@ -961,6 +984,9 @@ class _SharesPageState extends State<SharesPage> {
                           Navigator.of(dialogContext).pop(true);
                         }
                       },
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      ),
                       child: const Text('保存'),
                     ),
                   ],
@@ -1016,6 +1042,7 @@ class _SharesPageState extends State<SharesPage> {
           await showDialog<void>(
             context: context,
             builder: (dialogContext) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               title: const Text('分享链接'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1026,6 +1053,9 @@ class _SharesPageState extends State<SharesPage> {
                   FilledButton.icon(
                     icon: const Icon(LucideIcons.copy, size: 16),
                     label: const Text('复制到剪贴板'),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     onPressed: () {
                       Clipboard.setData(ClipboardData(text: newUrl));
                       Navigator.of(dialogContext).pop();
@@ -1058,15 +1088,21 @@ class _SharesPageState extends State<SharesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('我的分享'),
+        title: const Text('我的分享', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             icon: const Icon(LucideIcons.refreshCw),
             onPressed: _refreshShares,
             tooltip: '刷新',
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Column(
@@ -1081,24 +1117,25 @@ class _SharesPageState extends State<SharesPage> {
   Widget _buildSearchBar() {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: SizedBox(
-        height: 40,
+        height: 44,
         child: TextField(
           controller: _searchController,
           decoration: InputDecoration(
             hintText: '搜索分享内容...',
-            prefixIcon: const Icon(LucideIcons.search, size: 20),
+            hintStyle: TextStyle(color: theme.hintColor, fontSize: 14),
+            prefixIcon: Icon(LucideIcons.search, size: 20, color: theme.hintColor),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(22),
               borderSide: BorderSide.none,
             ),
             filled: true,
-            fillColor: theme.colorScheme.surfaceContainerHighest
-                .withValues(alpha: 0.5),
-            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+            contentPadding: const EdgeInsets.symmetric(vertical: 0),
             isDense: true,
           ),
+          style: const TextStyle(fontSize: 14),
           onChanged: (value) {
             _searchQuery = value.toLowerCase();
             setState(() {});
@@ -1123,6 +1160,7 @@ class _SharesPageState extends State<SharesPage> {
 
     return RefreshIndicator(
       onRefresh: () => _loadShares(isLoadMore: false),
+      color: Theme.of(context).colorScheme.primary,
       child: _errorMessage != null
           ? _buildErrorState()
           : filteredShares.isEmpty
@@ -1144,74 +1182,89 @@ class _SharesPageState extends State<SharesPage> {
     final colorScheme = Theme.of(context).colorScheme;
     return SingleChildScrollView(
       controller: _scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       child: SizedBox(
         width: double.infinity,
         child: Card(
+          elevation: 0,
           margin: EdgeInsets.zero,
+          color: colorScheme.surface,
           clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+              width: 1,
+            ),
+          ),
           child: DataTable(
-          headingRowColor:
-              WidgetStateProperty.all(colorScheme.surfaceContainerHighest),
-          columnSpacing: 24,
-          columns: const [
-            DataColumn(label: Text('文件名', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('类型', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('浏览/下载', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('状态', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('创建时间', style: TextStyle(fontWeight: FontWeight.bold))),
-            DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
-          ],
-          rows: shares.map((share) {
-            return DataRow(
-              cells: [
-                DataCell(
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 300),
-                    child: Row(
+            headingRowColor: WidgetStateProperty.all(
+                colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)),
+            horizontalMargin: 20,
+            columnSpacing: 24,
+            columns: const [
+              DataColumn(label: Text('文件名', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('类型', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('浏览/下载', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('状态', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('创建时间', style: TextStyle(fontWeight: FontWeight.bold))),
+              DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
+            ],
+            rows: shares.map((share) {
+              return DataRow(
+                cells: [
+                  DataCell(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 300),
+                      child: Row(
+                        children: [
+                          Icon(_getShareIcon(share), size: 18, color: _getIconColor(share, colorScheme)),
+                          const SizedBox(width: 12),
+                          Expanded(child: Text(share.name, overflow: TextOverflow.ellipsis)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  DataCell(Text(share.isFolder ? '文件夹' : '文件')),
+                  DataCell(Text('${share.visited} / ${share.downloaded ?? 0}')),
+                  DataCell(_buildStatusBadge(share)),
+                  DataCell(Text(_formatDate(share.createdAt), style: const TextStyle(fontSize: 12))),
+                  DataCell(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(_getShareIcon(share), size: 18, color: _getIconColor(share, colorScheme)),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(share.name, overflow: TextOverflow.ellipsis)),
+                        _buildActionButton(
+                          icon: LucideIcons.pencil,
+                          tooltip: '编辑',
+                          onPressed: () => _editShare(share),
+                        ),
+                        _buildActionButton(
+                          icon: LucideIcons.copy,
+                          tooltip: '复制链接',
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: share.url));
+                            if (mounted) ToastHelper.success('链接已复制');
+                          },
+                        ),
+                        _buildActionButton(
+                          icon: LucideIcons.trash2,
+                          tooltip: '删除',
+                          color: colorScheme.error,
+                          onPressed: () => _deleteShare(share),
+                        ),
                       ],
                     ),
                   ),
-                ),
-                DataCell(Text(share.isFolder ? '文件夹' : '文件')),
-                DataCell(Text('${share.visited} / ${share.downloaded ?? 0}')),
-                DataCell(_buildStatusBadge(share)),
-                DataCell(Text(_formatDate(share.createdAt), style: const TextStyle(fontSize: 12))),
-                DataCell(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildActionButton(
-                        icon: LucideIcons.pencil,
-                        tooltip: '编辑',
-                        onPressed: () => _editShare(share),
-                      ),
-                      _buildActionButton(
-                        icon: LucideIcons.copy,
-                        tooltip: '复制链接',
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: share.url));
-                          if (mounted) ToastHelper.success('链接已复制');
-                        },
-                      ),
-                      _buildActionButton(
-                        icon: LucideIcons.trash2,
-                        tooltip: '删除',
-                        color: colorScheme.error,
-                        onPressed: () => _deleteShare(share),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          }).toList(),
+                ],
+              );
+            }).toList(),
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1220,77 +1273,101 @@ class _SharesPageState extends State<SharesPage> {
 
   Widget _buildMobileLayout(List<ShareModel> shares) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
     return ListView.builder(
       controller: _scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       itemCount: shares.length + (_isLoading ? 1 : 0),
       itemBuilder: (context, index) {
         if (index >= shares.length) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()));
         }
         final share = shares[index];
-        final iconColor = _getIconColor(share, theme.colorScheme);
-        return InkWell(
-          onTap: () => _editShare(share),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(_getShareIcon(share), size: 18, color: iconColor),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        share.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
+        final iconColor = _getIconColor(share, colorScheme);
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+              width: 1,
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => _editShare(share),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: iconColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      const SizedBox(height: 2),
-                      Row(
+                      child: Icon(_getShareIcon(share), size: 20, color: iconColor),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildStatusBadge(share),
-                          const SizedBox(width: 8),
                           Text(
-                            '浏览 ${share.visited} · 下载 ${share.downloaded ?? 0}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.hintColor,
+                            share.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
                             ),
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              _buildStatusBadge(share),
+                              const SizedBox(width: 8),
+                              Text(
+                                '浏览 ${share.visited} · 下载 ${share.downloaded ?? 0}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.hintColor,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.moreVertical, size: 20),
+                      onPressed: () => _showMobileActionMenu(share),
+                      color: theme.hintColor,
+                      style: IconButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(36, 36),
+                      ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  icon: const Icon(LucideIcons.moreVertical, size: 18),
-                  onPressed: () => _showMobileActionMenu(share),
-                  style: IconButton.styleFrom(
-                    padding: const EdgeInsets.all(8),
-                    minimumSize: const Size(36, 36),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );
       },
     );
   }
-
-  // ─── 状态徽章 ───
 
   Widget _buildStatusBadge(ShareModel share) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -1314,8 +1391,6 @@ class _SharesPageState extends State<SharesPage> {
     );
   }
 
-  // ─── 桌面端操作按钮 ───
-
   Widget _buildActionButton({
     required IconData icon,
     required String tooltip,
@@ -1327,13 +1402,11 @@ class _SharesPageState extends State<SharesPage> {
       onPressed: onPressed,
       tooltip: tooltip,
       style: IconButton.styleFrom(
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(6),
         minimumSize: const Size(32, 32),
       ),
     );
   }
-
-  // ─── 图标与颜色 ───
 
   IconData _getShareIcon(ShareModel share) {
     if (share.isFolder) return LucideIcons.folder;
@@ -1368,18 +1441,28 @@ class _SharesPageState extends State<SharesPage> {
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
   }
 
-  // ─── 移动端菜单 ───
-
   void _showMobileActionMenu(ShareModel share) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     showModalBottomSheet(
       context: context,
+      backgroundColor: colorScheme.surface,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
             ListTile(
               leading: const Icon(LucideIcons.pencil),
               title: const Text('修改分享设置'),
@@ -1405,27 +1488,36 @@ class _SharesPageState extends State<SharesPage> {
                 _deleteShare(share);
               },
             ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
     );
   }
 
-  // ─── 空状态 / 错误状态 ───
-
   Widget _buildEmptyState() {
     final theme = Theme.of(context);
     return CustomScrollView(
       slivers: [
         SliverFillRemaining(
-          child: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(LucideIcons.share2, size: 48, color: theme.colorScheme.outline),
-                const SizedBox(height: 16),
-                Text('还没有分享过文件', style: TextStyle(color: theme.hintColor)),
-              ],
+          child: Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+            child: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(LucideIcons.share2, size: 48, color: theme.colorScheme.outline),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('还没有分享过文件', style: TextStyle(color: theme.hintColor)),
+                ],
+              ),
             ),
           ),
         ),
@@ -1438,14 +1530,24 @@ class _SharesPageState extends State<SharesPage> {
     return CustomScrollView(
       slivers: [
         SliverFillRemaining(
-          child: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(LucideIcons.searchX, size: 48, color: theme.colorScheme.outline),
-                const SizedBox(height: 16),
-                Text('没有找到 "$_searchQuery"', style: TextStyle(color: theme.hintColor)),
-              ],
+          child: Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+            child: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(LucideIcons.searchX, size: 48, color: theme.colorScheme.outline),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('没有找到 "$_searchQuery"', style: TextStyle(color: theme.hintColor)),
+                ],
+              ),
             ),
           ),
         ),
@@ -1458,23 +1560,36 @@ class _SharesPageState extends State<SharesPage> {
     return CustomScrollView(
       slivers: [
         SliverFillRemaining(
-          child: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(LucideIcons.alertCircle, size: 48, color: theme.colorScheme.error),
-                const SizedBox(height: 16),
-                Text('加载失败', style: TextStyle(color: theme.hintColor)),
-                const SizedBox(height: 8),
-                Text(_errorMessage ?? '未知错误',
-                    style: TextStyle(fontSize: 12, color: theme.hintColor)),
-                const SizedBox(height: 24),
-                FilledButton.icon(
-                  icon: const Icon(LucideIcons.refreshCw, size: 18),
-                  label: const Text('重试'),
-                  onPressed: _refreshShares,
-                ),
-              ],
+          child: Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+            child: Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.error.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(LucideIcons.alertCircle, size: 48, color: theme.colorScheme.error),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('加载失败', style: TextStyle(color: theme.hintColor)),
+                  const SizedBox(height: 8),
+                  Text(_errorMessage ?? '未知错误',
+                      style: TextStyle(fontSize: 12, color: theme.hintColor)),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    icon: const Icon(LucideIcons.refreshCw, size: 18),
+                    label: const Text('重试'),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
+                    onPressed: _refreshShares,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
