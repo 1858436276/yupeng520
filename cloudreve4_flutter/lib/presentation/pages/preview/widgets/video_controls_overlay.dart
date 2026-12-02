@@ -37,6 +37,9 @@ class VideoControlsOverlay extends StatefulWidget {
   /// 小屏播放（悬浮小窗）
   final VoidCallback? onMiniPlayer;
 
+  /// 投屏：触发页面层执行「获取直链 → 发现设备 → 发送指令」
+  final VoidCallback? onCast;
+
   const VideoControlsOverlay({
     super.key,
     required this.state,
@@ -50,6 +53,7 @@ class VideoControlsOverlay extends StatefulWidget {
     this.hwdecMode = 'auto',
     this.onSetHwdec,
     this.onMiniPlayer,
+    this.onCast,
   });
 
   @override
@@ -1304,6 +1308,13 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
             ),
             tooltip: '横/竖屏切换',
             onPressed: _toggleOrientation,
+          ),
+        // 投屏按钮（仅在页面传入 onCast 时显示）
+        if (widget.onCast != null)
+          IconButton(
+            icon: const Icon(Icons.cast, color: Colors.white, size: 20),
+            tooltip: '投屏',
+            onPressed: widget.onCast,
           ),
         // 设置按钮（解码/画面比例/小屏播放）
         IconButton(
