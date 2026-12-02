@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../../../data/models/file_model.dart';
 import '../../../services/file_service.dart';
+import '../../../services/dlna_cast_service.dart';
 import '../../../services/mini_video_controller.dart';
 import '../../widgets/toast_helper.dart';
 import 'widgets/video_controls_overlay.dart';
@@ -56,11 +57,14 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
   /// 已获取的视频 URL 缓存，网络不好时切换视频也能立即打开
   final Map<String, String> _urlCache = {};
 
-  /// 当前是否已把缓存上限放大（每次打开新视频重置为 false）
-  bool _cacheUnlimited = false;
+  /// 当前“等待起播后放大缓存”的订阅，dispose 时取消
+  StreamSubscription<bool>? _playingSub;
 
-  /// 切换请求序号：每次切换自增，用于丢弃过期的「等首帧」结果
-  int _switchSerial = 0;
+  /// 每次打开新视频自增，用于让旧的 playing 订阅自动失效
+  int _openSerial = 0;
+
+  /// 当前是否已把缓存上限放大到 512 MiB（每次打开新视频重置为 false）
+  bool _cacheUnlimited = false;
 
   @override
   void initState() {
@@ -108,7 +112,8 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
     Navigator.of(context).pop();
   }
 
-  /// 每次打开新视频前：把 demuxer 缓存上限压回 150 KiB，让首帧尽快解出。
+  /// 每次打开新视频前调用：把 demuxer 缓存上限压回 150 KiB，
+  /// 并标记“起播后需要放大”。
   Future<void> _applyStartupBuffer() async {
     _cacheUnlimited = false;
     try {
@@ -119,132 +124,67 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
     }
   }
 
-  /// 起播后：放大缓存并显式设置 cache / 预读参数。
-  ///
-  /// 补上 `cache=yes`、`demuxer-readahead-secs`、`demuxer-max-back-bytes`
-  /// 以及 `cache-pause=no`，解决：
-  /// - 播放中预读不足导致的卡顿；
-  /// - 暂停后 demuxer 不再填充缓存的问题。
+  /// 起播后调用：把向前缓冲上限放大并放宽时间维度。
   Future<void> _applyFullBuffer() async {
     if (_cacheUnlimited) return;
     _cacheUnlimited = true;
     try {
       final vc = await controller.platform.future;
-      final impl = vc as dynamic;
-
-      // 启停缓存引擎
-      await impl.setProperty('cache', 'yes');
-
-      // 向前缓冲：最多 512 MiB，最多 1800 秒
-      await impl.setProperty('demuxer-max-bytes', '512MiB');
-      await impl.setProperty('cache-secs', '1800');
-
-      // 预读：向前预读 60 秒，向后保留 64 MiB（方便回退/重播）
-      await impl.setProperty('demuxer-readahead-secs', '60');
-      await impl.setProperty('demuxer-max-back-bytes', '64MiB');
-
-      // 缓冲策略：不因 buffer 暂时不足而暂停播放；暂停时仍继续填充 cache
-      await impl.setProperty('cache-pause', 'no');
-      await impl.setProperty('cache-pause-initial', 'no');
-      await impl.setProperty('cache-pause-wait', '1');
-      await impl.setProperty('demuxer-hysteresis-secs', '5');
+      await (vc as dynamic).setProperty('demuxer-max-bytes', '512MiB');
+      await (vc as dynamic).setProperty('cache-secs', '1800');
+      await (vc as dynamic).setProperty('demuxer-hysteresis-secs', '5');
     } catch (e) {
       debugPrint('applyFullBuffer failed: $e');
     }
   }
 
-  /// 快速打开：open(不自动播) → 等首帧（最多 600ms）→ play → 撤遮罩。
-  ///
-  /// 关键点：
-  /// - 等首帧最长时间 600ms，超时直接播，避免切换卡住；
-  /// - play 后只等 100ms 让渲染管线推首帧，再撤遮罩；
-  /// - 缓存放大不阻塞遮罩撤除（`_applyFullBuffer` 不 await）。
-  Future<void> _openAndWaitFirstFrame(String url, int serial) async {
-    // 1) 打开但不播放：替换旧媒体，旧声音立即停止
-    await player.open(Media(url), play: false);
+  /// 在当前这次打开（serial）起播后，自动放大缓存。
+  /// 如果已经处于 playing 状态，直接放大。
+  void _armFullBufferOnPlay() {
+    _playingSub?.cancel();
+    final serial = _openSerial;
 
-    // 2) 等第一帧解出（videoParams 有宽高），最多 600ms
-    await _waitUntilVideoFrameReady(
-      maxWait: const Duration(milliseconds: 600),
-      serial: serial,
-    );
-
-    // 3) 如果期间用户又切了别的，放弃这次播放
-    if (serial != _switchSerial) return;
-
-    // 4) 开始播放
-    await player.play();
-
-    // 5) 让渲染管线把首帧推上屏，避免「声音先出、画面后出」
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-
-    // 6) 缓存放大异步执行，不阻塞遮罩撤除
-    _applyFullBuffer();
-  }
-
-  /// 等待新视频的第一帧就绪，判断标准：videoParams 宽高均大于 0。
-  ///
-  /// [serial] 不为空时，每次事件都会检查是否仍是最新切换，
-  /// 若不是立即结束，避免旧切换的等待拖住新切换。
-  Future<void> _waitUntilVideoFrameReady({
-    Duration maxWait = const Duration(milliseconds: 600),
-    int? serial,
-  }) async {
-    final completer = Completer<void>();
-    StreamSubscription<VideoParams>? sub;
-    Timer? timer;
-
-    // 有些机型 open 返回时 state.videoParams 已经更新，直接放行
-    final initial = player.state.videoParams;
-    final alreadyReady = initial.w != null &&
-        initial.w! > 0 &&
-        initial.h != null &&
-        initial.h! > 0;
-
-    if (alreadyReady) {
+    if (player.state.playing) {
+      // 已经起播（例如从暂停恢复或短媒体立即出画），直接放大
+      _applyFullBuffer();
       return;
     }
 
-    sub = player.stream.videoParams.listen((p) {
-      if (serial != null && serial != _switchSerial) {
-        if (!completer.isCompleted) completer.complete();
+    _playingSub = player.stream.playing.listen((playing) {
+      if (serial != _openSerial) {
+        _playingSub?.cancel();
         return;
       }
-      if (p.w != null && p.w! > 0 && p.h != null && p.h! > 0) {
-        if (!completer.isCompleted) completer.complete();
+      if (!playing) return;
+      _playingSub?.cancel();
+      _applyFullBuffer();
+    });
+
+    // 兜底：15 秒后仍未起播则取消订阅，避免泄漏
+    Future.delayed(const Duration(seconds: 15), () {
+      if (serial == _openSerial) {
+        _playingSub?.cancel();
       }
     });
-
-    timer = Timer(maxWait, () {
-      if (!completer.isCompleted) completer.complete();
-    });
-
-    try {
-      await completer.future;
-    } finally {
-      await sub.cancel();
-      timer?.cancel();
-    }
   }
 
   Future<void> _openFile(FileModel file, {bool isSwitch = false}) async {
     final targetIndex = _videos.indexWhere((f) => f.id == file.id);
     if (targetIndex >= 0) _index = targetIndex;
 
-    // 每次切换都自增，丢弃过期的切换结果
-    final serial = ++_switchSerial;
-
     if (mounted) {
       setState(() {
         if (isSwitch) {
           _switching = true;
           _errorMessage = null;
-          // 立即暂停旧视频，声音秒停
+          // 网络不好也要立刻切换：先暂停旧视频，立即进入切换状态
           player.pause();
         }
       });
     }
 
+    // 每次打开新视频都重新走 150 KB 起播
+    _openSerial++;
     await _applyStartupBuffer();
 
     try {
@@ -252,7 +192,8 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
       final cachedUrl = _urlCache[file.id];
       if (cachedUrl != null) {
         try {
-          await _openAndWaitFirstFrame(cachedUrl, serial);
+          await player.open(Media(cachedUrl), play: true);
+          _armFullBufferOnPlay();
           return;
         } catch (_) {
           _urlCache.remove(file.id);
@@ -271,11 +212,8 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
       }
       final url = (urls[0] as Map<String, dynamic>)['url'] as String;
       _urlCache[file.id] = url;
-
-      // 网络请求返回后再次确认仍是最新切换
-      if (serial != _switchSerial) return;
-
-      await _openAndWaitFirstFrame(url, serial);
+      await player.open(Media(url), play: true);
+      _armFullBufferOnPlay();
     } catch (e) {
       if (mounted) {
         if (isSwitch) {
@@ -288,10 +226,8 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
         }
       }
     } finally {
-      // 只有最新一次切换才撤遮罩，避免旧的切换把新的遮罩撤掉
-      if (mounted && serial == _switchSerial) {
-        setState(() => _switching = false);
-      }
+      // 无论缓存命中 return 还是网络加载，都会走到这里，遮罩一定撤掉
+      if (mounted) setState(() => _switching = false);
       _schedulePrefetch();
     }
   }
@@ -356,15 +292,21 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
     await _reload(player);
   }
 
-  /// 投屏直链：复用 `_urlCache`，命中直接返回，避免重复请求。
+  /// ========== 投屏：获取当前视频的直链 ==========
   ///
-  /// 返回的是 `getDownloadUrls(download: false)` 的播放直链，
-  /// 需要电视能访问（公网域名或同局域网 IP）。
+  /// 复用 `_urlCache`，命中缓存直接返回，避免重复请求。
+  /// 投屏需要的是「电视能直接访问的 URL」，所以这里用的仍然是
+  /// `getDownloadUrls(download: false)` 返回的播放直链。
+  /// 如果电视和手机在同一局域网且直链是 Cloudreve 的相对地址，
+  /// 需要确保服务器地址对电视可达（公网域名或局域网 IP）。
   Future<String?> _getCastUrl(FileModel file) async {
+    // 1) 先查缓存
     final cached = _urlCache[file.id];
     if (cached != null && cached.trim().isNotEmpty) {
       return cached;
     }
+
+    // 2) 网络获取（download: false 得到的是播放/预览直链）
     try {
       final response = await FileService().getDownloadUrls(
         uris: [file.relativePath],
@@ -383,8 +325,132 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
     }
   }
 
+  /// ========== 投屏：获取直链 → 发现设备 → 用户选择 → 发送指令 ==========
+  Future<void> _startCast() async {
+    final file = _videos[_index];
+
+    // 1) 拿直链（命中 _urlCache 时几乎立即返回）
+    final url = await _getCastUrl(file);
+    if (!mounted) return;
+    if (url == null) {
+      ToastHelper.failure('无法获取投屏直链');
+      return;
+    }
+
+    // 2) 搜索设备期间显示 loading
+    BuildContext? loadingCtx;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        loadingCtx = ctx;
+        return const Center(
+          child: Card(
+            color: Colors.black87,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: Colors.white),
+                  SizedBox(height: 12),
+                  Text(
+                    '正在搜索投屏设备…',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    // 让 loading dialog 先进入路由栈，保证 loadingCtx 已被赋值
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
+
+    List<CastDevice> devices;
+    try {
+      devices = await DlnaCastService.instance.discover();
+    } catch (e) {
+      _dismissLoading(loadingCtx);
+      if (mounted) ToastHelper.failure('搜索设备失败：$e');
+      return;
+    }
+    _dismissLoading(loadingCtx);
+    if (!mounted) return;
+
+    if (devices.isEmpty) {
+      ToastHelper.failure('未发现可投屏设备，请确认手机与电视在同一局域网');
+      return;
+    }
+
+    // 3) 选择设备
+    final selected = await showModalBottomSheet<CastDevice>(
+      context: context,
+      backgroundColor: Colors.black87,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+      ),
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              '选择投屏设备（${devices.length}）',
+              style: const TextStyle(color: Colors.white70, fontSize: 14),
+            ),
+          ),
+          const Divider(height: 1, color: Colors.white24),
+          ...devices.map(
+            (d) => ListTile(
+              leading: const Icon(Icons.tv, color: Colors.white54),
+              title: Text(
+                d.friendlyName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white),
+              ),
+              onTap: () => Navigator.of(ctx).pop(d),
+            ),
+          ),
+          SizedBox(height: MediaQuery.of(ctx).viewPadding.bottom + 8),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+
+    // 4) 发送投屏指令
+    try {
+      await DlnaCastService.instance.castUrl(
+        selected,
+        url,
+        title: file.name,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已投屏到 ${selected.friendlyName}')),
+      );
+      // 投屏成功后暂停本地，避免手机与电视同时出声
+      player.pause();
+    } catch (e) {
+      if (mounted) ToastHelper.failure('投屏失败：$e');
+    }
+  }
+
+  /// 安全关闭 loading dialog：用 dialog 自己的 context 且做 mounted 判断，
+  /// 避免用户中途按返回键已关闭 dialog 时再次 pop 掉播放页本身。
+  void _dismissLoading(BuildContext? loadingCtx) {
+    if (loadingCtx != null && loadingCtx.mounted) {
+      Navigator.of(loadingCtx).pop();
+    }
+  }
+
   @override
   void dispose() {
+    _playingSub?.cancel();
     // 播放器转交小窗后由小窗负责销毁；未转交时本页负责销毁
     if (!_transferredToMini) {
       player.dispose();
@@ -454,8 +520,7 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
                           hwdecMode: _hwdec,
                           onSetHwdec: _setHwdec,
                           onMiniPlayer: _enterMiniPlayer,
-                          // 投屏直链获取
-                          onGetCastUrl: _getCastUrl,
+                          onCast: _startCast,
                         ),
                       ),
                       if (_switching)
