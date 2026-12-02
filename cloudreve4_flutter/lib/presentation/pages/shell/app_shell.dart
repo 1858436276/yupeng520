@@ -27,6 +27,7 @@ import 'package:cloudreve4_flutter/presentation/widgets/app_update_dialog.dart';
 import 'package:cloudreve4_flutter/services/floating_upload_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'; // 新增：用于 SystemUiOverlayStyle
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import '../../../router/app_router.dart';
@@ -151,8 +152,6 @@ class _ShellPageSlotState extends State<_ShellPageSlot>
 }
 
 /// Tab 切换过渡动画：监听 index 变化，每次切换时对内容做一次淡入 + 轻微方向性滑入。
-///
-/// 包裹在 IndexedStack 外层，不破坏内部 AutomaticKeepAliveClient 的状态保留机制。
 class _TabSwitchTransition extends StatefulWidget {
   final int index;
   final Widget child;
@@ -421,32 +420,40 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     final isDesktop = screenWidth >= 1000;
     _cachedShowSyncTab = _shouldShowSyncTab(screenWidth);
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (!didPop) {
-          final navProvider = Provider.of<NavigationProvider>(context, listen: false);
-          final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
+    // 动态设置状态栏的图标颜色，避免深色背景看不清
+    final overlayStyle = Theme.of(context).brightness == Brightness.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
 
-          if (navProvider.currentIndex == 1 && fileManager.currentPath != '/') {
-            await fileManager.goBack();
-          } else if (navProvider.currentIndex != 0 && navProvider.currentIndex != 1) {
-            navProvider.setIndex(0);
-          } else {
-            await checkExitApp(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (!didPop) {
+            final navProvider = Provider.of<NavigationProvider>(context, listen: false);
+            final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
+
+            if (navProvider.currentIndex == 1 && fileManager.currentPath != '/') {
+              await fileManager.goBack();
+            } else if (navProvider.currentIndex != 0 && navProvider.currentIndex != 1) {
+              navProvider.setIndex(0);
+            } else {
+              await checkExitApp(context);
+            }
           }
-        }
-      },
-      child: FloatingUploadBridge(
-        child: ShareClipboardWatcher(
-          child: Consumer2<AuthProvider, NavigationProvider>(
-            builder: (context, auth, navProvider, _) {
-              _checkUserChange();
-              if (isDesktop) {
-                return _buildDesktopLayout(context, navProvider);
-              }
-              return _buildMobileLayout(context, navProvider);
-            },
+        },
+        child: FloatingUploadBridge(
+          child: ShareClipboardWatcher(
+            child: Consumer2<AuthProvider, NavigationProvider>(
+              builder: (context, auth, navProvider, _) {
+                _checkUserChange();
+                if (isDesktop) {
+                  return _buildDesktopLayout(context, navProvider);
+                }
+                return _buildMobileLayout(context, navProvider);
+              },
+            ),
           ),
         ),
       ),
@@ -535,67 +542,86 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     BuildContext context,
     NavigationProvider navProvider,
   ) {
-    // 使用统一的悬浮底栏高度计算方法
+    final theme = Theme.of(context);
     final bottomBarHeight = _getMobileBottomBarHeight(context);
+    final bottomSafePadding = _bottomSystemPadding(context);
 
-    return SizedBox(
+    return Container(
       key: fileMenuBottomBoundaryKey,
       height: bottomBarHeight,
-      child: Consumer<FileManagerProvider>(
-        builder: (context, fileManager, _) {
-          final showFileSelectionActions =
-              navProvider.currentIndex == 1 && fileManager.hasSelection;
+      child: Stack(
+        children: [
+          // 1. 底层垫底：遮盖住系统导航栏和悬浮栏下方的透明缝隙，防止页面文字穿帮
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bottomSafePadding + 8.0, 
+            child: ColoredBox(
+              color: theme.colorScheme.surface, // 使用全局背景色
+            ),
+          ),
+          
+          // 2. 悬浮的主体栏
+          Positioned.fill(
+            child: Consumer<FileManagerProvider>(
+              builder: (context, fileManager, _) {
+                final showFileSelectionActions =
+                    navProvider.currentIndex == 1 && fileManager.hasSelection;
 
-          return AnimatedSwitcher(
-            duration: const Duration(milliseconds: 420),
-            reverseDuration: const Duration(milliseconds: 360),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            layoutBuilder: (currentChild, previousChildren) {
-              return Stack(
-                alignment: Alignment.bottomCenter,
-                children: [
-                  ...previousChildren,
-                  ?currentChild,
-                ],
-              );
-            },
-            transitionBuilder: (child, animation) {
-              final curved = CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-                reverseCurve: Curves.easeInCubic,
-              );
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 420),
+                  reverseDuration: const Duration(milliseconds: 360),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (currentChild, previousChildren) {
+                    return Stack(
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        ...previousChildren,
+                        ?currentChild,
+                      ],
+                    );
+                  },
+                  transitionBuilder: (child, animation) {
+                    final curved = CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeOutCubic,
+                      reverseCurve: Curves.easeInCubic,
+                    );
 
-              return FadeTransition(
-                opacity: curved,
-                child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0, 0.18),
-                    end: Offset.zero,
-                  ).animate(curved),
-                  child: ScaleTransition(
-                    scale: Tween<double>(begin: 0.99, end: 1).animate(curved),
-                    alignment: Alignment.bottomCenter,
-                    child: child,
-                  ),
-                ),
-              );
-            },
-            child: showFileSelectionActions
-                ? KeyedSubtree(
-                    key: const ValueKey('mobile-file-selection-actions'),
-                    child: _buildMobileFileSelectionNavigationBar(
-                      context,
-                      fileManager,
-                    ),
-                  )
-                : KeyedSubtree(
-                    key: const ValueKey('mobile-main-navigation'),
-                    child: _buildMobileMainNavigationBar(context, navProvider),
-                  ),
-          );
-        },
+                    return FadeTransition(
+                      opacity: curved,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.18),
+                          end: Offset.zero,
+                        ).animate(curved),
+                        child: ScaleTransition(
+                          scale: Tween<double>(begin: 0.99, end: 1).animate(curved),
+                          alignment: Alignment.bottomCenter,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: showFileSelectionActions
+                      ? KeyedSubtree(
+                          key: const ValueKey('mobile-file-selection-actions'),
+                          child: _buildMobileFileSelectionNavigationBar(
+                            context,
+                            fileManager,
+                          ),
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('mobile-main-navigation'),
+                          child: _buildMobileMainNavigationBar(context, navProvider),
+                        ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1278,7 +1304,15 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       customBorder: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
       ),
-      
+      child: Tooltip(
+        message: label,
+        preferBelow: false,
+        preferRight: true, // 修复：靠右侧弹出，防止盖住侧边栏
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+          child: Icon(icon, size: 22, color: theme.hintColor),
+        ),
+      ),
     );
   }
 
@@ -1289,6 +1323,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('退出登录'),
         content: const Text('确定要退出登录吗？'),
         actions: [
@@ -1298,6 +1333,11 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('退出'),
           ),
         ],
