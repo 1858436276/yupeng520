@@ -28,6 +28,16 @@ class DesktopActionButtons extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final popupShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(
+        color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+        width: 1,
+      ),
+    );
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -36,8 +46,9 @@ class DesktopActionButtons extends StatelessWidget {
           onPressed: () => SearchDialog.show(context),
           tooltip: '搜索',
           visualDensity: VisualDensity.compact,
+          color: colorScheme.onSurfaceVariant,
         ),
-        _buildSortMenu(fileManager),
+        _buildSortMenu(fileManager, popupShape),
         Consumer<FileManagerProvider>(
           builder: (context, fm, _) {
             final icon = fm.viewType == FileViewType.list
@@ -54,45 +65,72 @@ class DesktopActionButtons extends StatelessWidget {
               },
               tooltip: fm.viewType == FileViewType.list ? '网格视图' : '列表视图',
               visualDensity: VisualDensity.compact,
+              color: colorScheme.onSurfaceVariant,
             );
           },
         ),
         IconButton(
-          icon: Icon(fileManager.isLoading ? Icons.hourglass_empty : Icons.refresh, size: 19),
+          icon: Icon(
+            fileManager.isLoading ? Icons.hourglass_empty : Icons.refresh, 
+            size: 19,
+          ),
           onPressed: () => fileManager.refreshFiles(),
           tooltip: '刷新',
           visualDensity: VisualDensity.compact,
+          color: colorScheme.onSurfaceVariant,
         ),
         if (showFileMutations) ...[
-            IconButton(
-              icon: const Icon(LucideIcons.upload, size: 19),
-              onPressed: () => showUploadDialog(context),
-              tooltip: '上传文件 / 文件夹',
-              visualDensity: VisualDensity.compact,
-            ),
-            PopupMenuButton<String>(
-              icon: const Icon(LucideIcons.folderPlus, size: 19),
-              tooltip: '新建',
-              padding: const EdgeInsets.all(8),
-              position: PopupMenuPosition.under,
-              onSelected: (value) {
-                if (value == 'folder') {
-                  FileOperationDialogs.showCreateDialog(context, fileManager);
-                } else if (value == 'file') {
-                  onShowCreateTextFile?.call();
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(value: 'folder', child: Row(children: [Icon(LucideIcons.folderPlus, size: 18), SizedBox(width: 10), Text('新建文件夹')])),
-                const PopupMenuItem(value: 'file', child: Row(children: [Icon(Icons.note_add_outlined, size: 18), SizedBox(width: 10), Text('新建文件')])),
-              ],
-            ),
-          ],
+          IconButton(
+            icon: const Icon(LucideIcons.upload, size: 19),
+            onPressed: () => showUploadDialog(context),
+            tooltip: '上传文件 / 文件夹',
+            visualDensity: VisualDensity.compact,
+            color: colorScheme.primary,
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(LucideIcons.folderPlus, size: 19),
+            tooltip: '新建',
+            padding: const EdgeInsets.all(8),
+            position: PopupMenuPosition.under,
+            shape: popupShape, // 统一弹窗圆角
+            color: colorScheme.surface,
+            onSelected: (value) {
+              if (value == 'folder') {
+                FileOperationDialogs.showCreateDialog(context, fileManager);
+              } else if (value == 'file') {
+                onShowCreateTextFile?.call();
+              }
+            },
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: 'folder',
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.folderPlus, size: 18, color: colorScheme.primary),
+                    const SizedBox(width: 10),
+                    const Text('新建文件夹'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'file',
+                child: Row(
+                  children: [
+                    Icon(Icons.note_add_outlined, size: 18, color: colorScheme.primary),
+                    const SizedBox(width: 10),
+                    const Text('新建文件'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
 
-  Widget _buildSortMenu(FileManagerProvider fileManager) {
+  Widget _buildSortMenu(FileManagerProvider fileManager, ShapeBorder shape) {
+    final theme = Theme.of(context);
     final allOptions = [
       for (final field in SortField.values)
         for (final dir in SortDirection.values) SortOption(field, dir),
@@ -103,6 +141,8 @@ class DesktopActionButtons extends StatelessWidget {
       tooltip: '排序',
       position: PopupMenuPosition.under,
       padding: const EdgeInsets.all(8),
+      shape: shape, // 统一弹窗圆角
+      color: theme.colorScheme.surface,
       onSelected: (option) => fileManager.setSortOption(option),
       itemBuilder: (context) => allOptions.map((option) {
         final isSelected = fileManager.sortOption == option;
@@ -114,7 +154,11 @@ class DesktopActionButtons extends StatelessWidget {
               if (isSelected)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: Icon(Icons.check, size: 16, color: Theme.of(context).colorScheme.primary),
+                  child: Icon(
+                    Icons.check, 
+                    size: 16, 
+                    color: theme.colorScheme.primary,
+                  ),
                 )
               else
                 const SizedBox(width: 24),
