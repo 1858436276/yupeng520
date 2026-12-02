@@ -18,7 +18,6 @@ import 'package:cloudreve4_flutter/presentation/widgets/toast_helper.dart';
 import 'package:cloudreve4_flutter/services/file_service.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/announcement_dialog.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/gesture_handler_mixin.dart';
-import 'package:cloudreve4_flutter/presentation/widgets/glassmorphism_container.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/share_clipboard_watcher.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/user_avatar.dart';
 import 'package:cloudreve4_flutter/services/announcement_service.dart';
@@ -39,11 +38,13 @@ import '../store/store_page.dart';
 import '../profile/profile_page.dart';
 
 import 'package:cloudreve4_flutter/mkw_packager/generated/update_config.dart' as mkw_update;
+
 /// 桌面端侧边栏入场动画：从左侧滑入 + 淡入
 class _DesktopSidebarIntro extends StatefulWidget {
   final Widget child;
+  final bool skipAnimation;
 
-  const _DesktopSidebarIntro({required this.child});
+  const _DesktopSidebarIntro({required this.child, this.skipAnimation = false});
 
   @override
   State<_DesktopSidebarIntro> createState() => _DesktopSidebarIntroState();
@@ -55,9 +56,13 @@ class _DesktopSidebarIntroState extends State<_DesktopSidebarIntro> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 40), () {
-      if (mounted) setState(() => _visible = true);
-    });
+    if (widget.skipAnimation) {
+      _visible = true;
+    } else {
+      Future.delayed(const Duration(milliseconds: 40), () {
+        if (mounted) setState(() => _visible = true);
+      });
+    }
   }
 
   @override
@@ -80,8 +85,13 @@ class _DesktopSidebarIntroState extends State<_DesktopSidebarIntro> {
 class _RailIconIntro extends StatefulWidget {
   final Widget child;
   final int order;
+  final bool skipAnimation;
 
-  const _RailIconIntro({required this.child, required this.order});
+  const _RailIconIntro({
+    required this.child,
+    required this.order,
+    this.skipAnimation = false,
+  });
 
   @override
   State<_RailIconIntro> createState() => _RailIconIntroState();
@@ -93,10 +103,14 @@ class _RailIconIntroState extends State<_RailIconIntro> {
   @override
   void initState() {
     super.initState();
-    final delay = Duration(milliseconds: 250 + widget.order * 58);
-    Future.delayed(delay, () {
-      if (mounted) setState(() => _visible = true);
-    });
+    if (widget.skipAnimation) {
+      _visible = true;
+    } else {
+      final delay = Duration(milliseconds: 250 + widget.order * 58);
+      Future.delayed(delay, () {
+        if (mounted) setState(() => _visible = true);
+      });
+    }
   }
 
   @override
@@ -215,6 +229,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   late AnimationController _syncSpinController;
   String? _lastUserId;
   bool _cachedShowSyncTab = false;
+  bool _showIntroAnimation = true;
 
   /// 同步 tab 在桌面平台显示，Android 平板（宽屏）也显示
   static bool _shouldShowSyncTab(double screenWidth) {
@@ -233,6 +248,12 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     return media.systemGestureInsets.bottom > 0 ? 8.0 : 0.0;
   }
 
+  /// 获取移动端悬浮底栏占据的总高度（包含外边距与安全区）
+  double _getMobileBottomBarHeight(BuildContext context) {
+    final bottomSafePadding = _bottomSystemPadding(context);
+    return 64.0 + 8.0 + bottomSafePadding; 
+  }
+
   /// 根据平台返回页面列表（控制 IndexedStack 和 index 映射）
   List<Widget> _pages(bool showSyncTab) => showSyncTab
       ? [const OverviewPage(), const FilesPage(), const TasksPage(), const StorePage(), const SyncPage(), const ProfilePage()]
@@ -245,6 +266,11 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       vsync: this,
       duration: const Duration(seconds: 2),
     );
+
+    // 1.5秒后关闭入场动画标志，防止以后重建时重播侧边栏弹入动画
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _showIntroAnimation = false);
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showPostLoginAnnouncement();
@@ -484,8 +510,23 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   }
 
   Widget _buildMobileLayout(BuildContext context, NavigationProvider navProvider) {
+    final mediaQuery = MediaQuery.of(context);
+    final bottomBarHeight = _getMobileBottomBarHeight(context);
+    
+    // 当键盘弹起时，悬浮底栏可能会被顶起或隐藏，此时页面不需要额外的底部留白
+    final isKeyboardVisible = mediaQuery.viewInsets.bottom > 0;
+    final extraBottomPadding = isKeyboardVisible ? 0.0 : (bottomBarHeight + 8.0);
+
     return Scaffold(
-      body: _buildPageContent(context, navProvider.currentIndex),
+      extendBody: true, // 沉浸式，允许内容滑到底栏下方
+      body: MediaQuery(
+        // 核心黑科技：强行告诉子页面，底部多出了一段安全区，防止内容被遮挡
+        data: mediaQuery.copyWith(
+          padding: mediaQuery.padding.copyWith(bottom: extraBottomPadding),
+          viewPadding: mediaQuery.viewPadding.copyWith(bottom: extraBottomPadding),
+        ),
+        child: _buildPageContent(context, navProvider.currentIndex),
+      ),
       bottomNavigationBar: _buildMobileBottomNavigation(context, navProvider),
     );
   }
@@ -494,10 +535,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     BuildContext context,
     NavigationProvider navProvider,
   ) {
-    // 普通底部导航栏和文件选择操作栏必须使用同一个固定高度。
-    // 否则勾选文件时 Scaffold 的 bottomNavigationBar 高度会从 64
-    // 跳到 66/安全区高度，造成页面和底栏一起下移。
-    final bottomBarHeight = 80.0 + _bottomSystemPadding(context);
+    // 使用统一的悬浮底栏高度计算方法
+    final bottomBarHeight = _getMobileBottomBarHeight(context);
 
     return SizedBox(
       key: fileMenuBottomBoundaryKey,
@@ -565,133 +604,148 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     BuildContext context,
     NavigationProvider navProvider,
   ) {
+    final theme = Theme.of(context);
     final bottomSafePadding = _bottomSystemPadding(context);
-    final barHeight = 80.0 + bottomSafePadding;
 
-    // 按屏幕高度自适应图标与文字尺寸，小屏更紧凑
+    // 按屏幕高度自适应图标与文字尺寸
     final screenHeight = MediaQuery.sizeOf(context).height;
     final isSmallScreen = screenHeight < 700;
     final iconSize = isSmallScreen ? 22.0 : 24.0;
-    final labelSize = isSmallScreen ? 11.0 : 12.0;
+    final labelSize = isSmallScreen ? 10.0 : 11.0;
 
-    return SizedBox(
-      height: barHeight,
-      child: GlassmorphismContainer(
-        borderRadius: 0,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: bottomSafePadding),
-          child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
-            builder: (context, uploadManager, downloadManager, _) {
-              final activeCount =
-                  uploadManager.activeCount + downloadManager.downloadingCount;
+    // 悬浮留白
+    const horizontalMargin = 16.0;
+    final bottomMargin = 8.0 + bottomSafePadding;
+    const innerBarHeight = 64.0;
 
-              final tabs = <Widget>[
-                _buildMobileNavItem(
-                  context: context,
-                  selected: navProvider.currentIndex == 0,
-                  label: '概览',
-                  icon: const Icon(LucideIcons.layoutDashboard),
-                  selectedIcon:
-                      const Icon(LucideIcons.layoutDashboard, weight: 700),
-                  iconSize: iconSize,
-                  labelSize: labelSize,
-                  onTap: () => _handleTabSelected(0),
-                ),
-                _buildMobileNavItem(
-                  context: context,
-                  selected: navProvider.currentIndex == 1,
-                  label: '文件',
-                  icon: const Icon(LucideIcons.folder),
-                  selectedIcon: const Icon(LucideIcons.folder, weight: 700),
-                  iconSize: iconSize,
-                  labelSize: labelSize,
-                  onTap: () => _handleTabSelected(1),
-                ),
-                _buildMobileNavItem(
-                  context: context,
-                  selected: navProvider.currentIndex == 2,
-                  label: '任务',
-                  icon: Badge(
-                    isLabelVisible: activeCount > 0,
-                    label: Text('$activeCount'),
-                    child: const Icon(LucideIcons.listChecks),
-                  ),
-                  selectedIcon: Badge(
-                    isLabelVisible: activeCount > 0,
-                    label: Text('$activeCount'),
-                    child: const Icon(LucideIcons.listChecks, weight: 700),
-                  ),
-                  iconSize: iconSize,
-                  labelSize: labelSize,
-                  onTap: () => _handleTabSelected(2),
-                ),
-                _buildMobileNavItem(
-                  context: context,
-                  selected: navProvider.currentIndex == 3,
-                  label: '商店',
-                  icon: const Icon(Icons.storefront_outlined),
-                  selectedIcon: const Icon(Icons.storefront),
-                  iconSize: iconSize,
-                  labelSize: labelSize,
-                  onTap: () => _handleTabSelected(3),
-                ),
-                if (_cachedShowSyncTab)
-                  _buildMobileNavItem(
-                    context: context,
-                    selected: navProvider.currentIndex == 4,
-                    label: '同步',
-                    icon: Consumer<SyncProvider>(
-                      builder: (context, sync, _) {
-                        final count = sync.activeWorkerCount;
-                        return Badge(
-                          isLabelVisible: count > 0,
-                          label: Text('$count'),
-                          child:
-                              _buildSyncIcon(isSelected: false, size: iconSize),
-                        );
-                      },
-                    ),
-                    selectedIcon: Consumer<SyncProvider>(
-                      builder: (context, sync, _) {
-                        final count = sync.activeWorkerCount;
-                        return Badge(
-                          isLabelVisible: count > 0,
-                          label: Text('$count'),
-                          child:
-                              _buildSyncIcon(isSelected: true, size: iconSize),
-                        );
-                      },
-                    ),
-                    iconSize: iconSize,
-                    labelSize: labelSize,
-                    onTap: () => _handleTabSelected(4),
-                  ),
-                _buildMobileNavItem(
-                  context: context,
-                  selected: navProvider.currentIndex ==
-                      _pages(_cachedShowSyncTab).length - 1,
-                  label: '我的',
-                  icon: const Icon(LucideIcons.user),
-                  selectedIcon: const Icon(LucideIcons.user, weight: 700),
-                  iconSize: iconSize,
-                  labelSize: labelSize,
-                  onTap: () =>
-                      _handleTabSelected(_pages(_cachedShowSyncTab).length - 1),
-                ),
-              ];
+    return Container(
+      margin: EdgeInsets.only(
+        left: horizontalMargin,
+        right: horizontalMargin,
+        bottom: bottomMargin,
+      ),
+      height: innerBarHeight,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(32),
+        // 参考图有一圈极细的浅色边框，扁平且高级
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+        // 移除了 BoxShadow 阴影
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(32),
+        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
+          builder: (context, uploadManager, downloadManager, _) {
+            final activeCount =
+                uploadManager.activeCount + downloadManager.downloadingCount;
+            final badgeLabel = activeCount > 99 ? '99+' : '$activeCount';
 
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: tabs,
-              );
-            },
-          ),
+            final tabs = <Widget>[
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 0,
+                label: '概览',
+                icon: const Icon(LucideIcons.layoutDashboard),
+                selectedIcon: const Icon(LucideIcons.layoutDashboard, weight: 700),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(0),
+              ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 1,
+                label: '文件',
+                icon: const Icon(LucideIcons.folder),
+                selectedIcon: const Icon(LucideIcons.folder, weight: 700),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(1),
+              ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 2,
+                label: '任务',
+                icon: Badge(
+                  isLabelVisible: activeCount > 0,
+                  label: Text(badgeLabel),
+                  child: const Icon(LucideIcons.listChecks),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: activeCount > 0,
+                  label: Text(badgeLabel),
+                  child: const Icon(LucideIcons.listChecks, weight: 700),
+                ),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(2),
+              ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 3,
+                label: '商店',
+                icon: const Icon(Icons.storefront_outlined),
+                selectedIcon: const Icon(Icons.storefront),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(3),
+              ),
+              if (_cachedShowSyncTab)
+                _buildMobileNavItem(
+                  context: context,
+                  selected: navProvider.currentIndex == 4,
+                  label: '同步',
+                  icon: Consumer<SyncProvider>(
+                    builder: (context, sync, _) {
+                      final count = sync.activeWorkerCount;
+                      return Badge(
+                        isLabelVisible: count > 0,
+                        label: Text(count > 99 ? '99+' : '$count'),
+                        child: _buildSyncIcon(isSelected: false, size: iconSize),
+                      );
+                    },
+                  ),
+                  selectedIcon: Consumer<SyncProvider>(
+                    builder: (context, sync, _) {
+                      final count = sync.activeWorkerCount;
+                      return Badge(
+                        isLabelVisible: count > 0,
+                        label: Text(count > 99 ? '99+' : '$count'),
+                        child: _buildSyncIcon(isSelected: true, size: iconSize),
+                      );
+                    },
+                  ),
+                  iconSize: iconSize,
+                  labelSize: labelSize,
+                  onTap: () => _handleTabSelected(4),
+                ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex ==
+                    _pages(_cachedShowSyncTab).length - 1,
+                label: '我的',
+                icon: const Icon(LucideIcons.user),
+                selectedIcon: const Icon(LucideIcons.user, weight: 700),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () =>
+                    _handleTabSelected(_pages(_cachedShowSyncTab).length - 1),
+              ),
+            ];
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: tabs,
+            );
+          },
         ),
       ),
     );
   }
 
-  /// 底部导航单项：图标 + 文字垂直居中，间距紧凑，选中态带胶囊背景。
+  /// 底部导航单项：参考图风格，选中时带浅色胶囊背景，平铺内容。
   Widget _buildMobileNavItem({
     required BuildContext context,
     required bool selected,
@@ -705,43 +759,52 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final iconColor = selected
-        ? colorScheme.primary
-        : colorScheme.onSurfaceVariant;
-    final labelColor = selected
-        ? colorScheme.primary
-        : colorScheme.onSurfaceVariant;
+    final activeColor = colorScheme.primary;
+    final inactiveColor = colorScheme.onSurfaceVariant;
+    final currentColor = selected ? activeColor : inactiveColor;
 
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        splashColor: colorScheme.primary.withValues(alpha: 0.1),
+        highlightColor: Colors.transparent,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            // 选中的胶囊背景
             AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: const Duration(milliseconds: 200),
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               decoration: BoxDecoration(
+                // 选中时有一个极浅的主题色背景（类似参考图的浅灰绿）
                 color: selected
-                    ? colorScheme.primary.withValues(alpha: 0.12)
+                    ? colorScheme.primary.withValues(alpha: 0.08)
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(20),
               ),
-              child: IconTheme(
-                data: IconThemeData(size: iconSize, color: iconColor),
-                child: selected ? selectedIcon : icon,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: labelSize,
-                height: 1.2,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: labelColor,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconTheme(
+                    data: IconThemeData(
+                      size: iconSize,
+                      color: currentColor,
+                    ),
+                    child: selected ? selectedIcon : icon,
+                  ),
+                  const SizedBox(height: 2),
+                  AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 200),
+                    style: TextStyle(
+                      fontSize: labelSize,
+                      height: 1.1, // 收紧行高
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: currentColor,
+                    ),
+                    child: Text(label),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1025,156 +1088,172 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       body: Row(
         children: [
           _DesktopSidebarIntro(
+            skipAnimation: !_showIntroAnimation,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return NavigationRail(
-              selectedIndex: navProvider.currentIndex,
-              onDestinationSelected: _handleTabSelected,
-              labelType: NavigationRailLabelType.none,
-              leading: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: GestureDetector(
-                onTap: () => navProvider.setIndex(_pages(_cachedShowSyncTab).length - 1),
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: navProvider.currentIndex == _pages(_cachedShowSyncTab).length - 1
-                        ? Border.all(
-                            color: theme.colorScheme.primary,
-                            width: 2.5,
-                          )
-                        : null,
-                  ),
-                  child: UserAvatar(
-                    userId: user?.id ?? '',
-                    email: user?.email,
-                    displayName: displayName,
-                    radius: 20,
-                  ),
-                ),
-              ),
-            ),
-            destinations: [
-              NavigationRailDestination(
-                icon: _RailIconIntro(order: 0, child: const Icon(LucideIcons.layoutDashboard)),
-                selectedIcon: _RailIconIntro(order: 0, child: const Icon(LucideIcons.layoutDashboard, weight: 700)),
-                label: const Text('概览'),
-              ),
-              NavigationRailDestination(
-                icon: _RailIconIntro(order: 1, child: const Icon(LucideIcons.folder)),
-                selectedIcon: _RailIconIntro(order: 1, child: const Icon(LucideIcons.folder, weight: 700)),
-                label: const Text('文件'),
-              ),
-              NavigationRailDestination(
-                icon: _RailIconIntro(
-                  order: 2,
-                  child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
-                    builder: (context, uploadManager, downloadManager, _) {
-                      final activeCount = uploadManager.activeCount + downloadManager.downloadingCount;
-                      return Badge(
-                        isLabelVisible: activeCount > 0,
-                        label: Text('$activeCount'),
-                        child: const Icon(LucideIcons.listChecks),
-                      );
-                    },
-                  ),
-                ),
-                selectedIcon: _RailIconIntro(order: 2, child: const Icon(LucideIcons.listChecks, weight: 700)),
-                label: const Text('任务'),
-              ),
-              NavigationRailDestination(
-                icon: _RailIconIntro(order: 3, child: const Icon(Icons.storefront_outlined)),
-                selectedIcon: _RailIconIntro(order: 3, child: const Icon(Icons.storefront)),
-                label: const Text('商店'),
-              ),
-              if (_cachedShowSyncTab)
-                NavigationRailDestination(
-                  icon: _RailIconIntro(
-                    order: 4,
-                    child: Consumer<SyncProvider>(
-                      builder: (context, sync, _) {
-                        final count = sync.activeWorkerCount;
-                        return Badge(
-                          isLabelVisible: count > 0,
-                          label: Text('$count'),
-                          child: _buildSyncIcon(isSelected: false, size: 24),
-                        );
-                      },
+                  selectedIndex: navProvider.currentIndex,
+                  onDestinationSelected: _handleTabSelected,
+                  labelType: NavigationRailLabelType.none,
+                  leading: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Tooltip(
+                      message: '我的',
+                      preferBelow: false,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => navProvider.setIndex(_pages(_cachedShowSyncTab).length - 1),
+                        child: Container(
+                          padding: const EdgeInsets.all(2), // 留出边框空间，防止挤压头像
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: navProvider.currentIndex == _pages(_cachedShowSyncTab).length - 1
+                                ? Border.all(
+                                    color: theme.colorScheme.primary,
+                                    width: 2.0,
+                                  )
+                                : null,
+                          ),
+                          child: UserAvatar(
+                            userId: user?.id ?? '',
+                            email: user?.email,
+                            displayName: displayName,
+                            radius: 20,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  selectedIcon: _RailIconIntro(
-                    order: 4,
-                    child: Consumer<SyncProvider>(
-                      builder: (context, sync, _) {
-                        final count = sync.activeWorkerCount;
-                        return Badge(
-                          isLabelVisible: count > 0,
-                          label: Text('$count'),
-                          child: _buildSyncIcon(isSelected: true, size: 24),
-                        );
-                      },
+                  destinations: [
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: 0, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.layoutDashboard)),
+                      selectedIcon: _RailIconIntro(order: 0, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.layoutDashboard, weight: 700)),
+                      label: const Text('概览'),
                     ),
-                  ),
-                  label: const Text('同步'),
-                ),
-              NavigationRailDestination(
-                icon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, child: const Icon(LucideIcons.user)),
-                selectedIcon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, child: const Icon(LucideIcons.user, weight: 700)),
-                label: const Text('我的'),
-              ),
-            ],
-            trailing: Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final items = [
-                    const Divider(indent: 12, endIndent: 12),
-                    _buildSecondaryNavItem(
-                      context,
-                      icon: LucideIcons.share2,
-                      label: '我的分享',
-                      onTap: () => Navigator.of(context).pushNamed(RouteNames.share),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: 1, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.folder)),
+                      selectedIcon: _RailIconIntro(order: 1, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.folder, weight: 700)),
+                      label: const Text('文件'),
                     ),
-                    _buildSecondaryNavItem(
-                      context,
-                      icon: LucideIcons.cloud,
-                      label: 'WebDAV',
-                      onTap: () => Navigator.of(context).pushNamed(RouteNames.webdav),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(
+                        order: 2,
+                        skipAnimation: !_showIntroAnimation,
+                        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
+                          builder: (context, uploadManager, downloadManager, _) {
+                            final activeCount = uploadManager.activeCount + downloadManager.downloadingCount;
+                            return Badge(
+                              isLabelVisible: activeCount > 0,
+                              label: Text(activeCount > 99 ? '99+' : '$activeCount'),
+                              child: const Icon(LucideIcons.listChecks),
+                            );
+                          },
+                        ),
+                      ),
+                      selectedIcon: _RailIconIntro(
+                        order: 2,
+                        skipAnimation: !_showIntroAnimation,
+                        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
+                          builder: (context, uploadManager, downloadManager, _) {
+                            final activeCount = uploadManager.activeCount + downloadManager.downloadingCount;
+                            return Badge( // 修复选中态徽章缺失
+                              isLabelVisible: activeCount > 0,
+                              label: Text(activeCount > 99 ? '99+' : '$activeCount'),
+                              child: const Icon(LucideIcons.listChecks, weight: 700),
+                            );
+                          },
+                        ),
+                      ),
+                      label: const Text('任务'),
                     ),
-                    _buildSecondaryNavItem(
-                      context,
-                      icon: LucideIcons.download,
-                      label: '离线下载',
-                      onTap: () => Navigator.of(context).pushNamed(RouteNames.remoteDownload),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: 3, skipAnimation: !_showIntroAnimation, child: const Icon(Icons.storefront_outlined)),
+                      selectedIcon: _RailIconIntro(order: 3, skipAnimation: !_showIntroAnimation, child: const Icon(Icons.storefront)),
+                      label: const Text('商店'),
                     ),
-                    _buildSecondaryNavItem(
-                      context,
-                      icon: LucideIcons.trash2,
-                      label: '回收站',
-                      onTap: () => Navigator.of(context).pushNamed(RouteNames.recycleBin),
+                    if (_cachedShowSyncTab)
+                      NavigationRailDestination(
+                        icon: _RailIconIntro(
+                          order: 4,
+                          skipAnimation: !_showIntroAnimation,
+                          child: Consumer<SyncProvider>(
+                            builder: (context, sync, _) {
+                              final count = sync.activeWorkerCount;
+                              return Badge(
+                                isLabelVisible: count > 0,
+                                label: Text(count > 99 ? '99+' : '$count'),
+                                child: _buildSyncIcon(isSelected: false, size: 24),
+                              );
+                            },
+                          ),
+                        ),
+                        selectedIcon: _RailIconIntro(
+                          order: 4,
+                          skipAnimation: !_showIntroAnimation,
+                          child: Consumer<SyncProvider>(
+                            builder: (context, sync, _) {
+                              final count = sync.activeWorkerCount;
+                              return Badge(
+                                isLabelVisible: count > 0,
+                                label: Text(count > 99 ? '99+' : '$count'),
+                                child: _buildSyncIcon(isSelected: true, size: 24),
+                              );
+                            },
+                          ),
+                        ),
+                        label: const Text('同步'),
+                      ),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.user)),
+                      selectedIcon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.user, weight: 700)),
+                      label: const Text('我的'),
                     ),
-                    const Divider(indent: 12, endIndent: 12),
-                    _buildSecondaryNavItem(
-                      context,
-                      icon: LucideIcons.settings,
-                      label: '设置',
-                      onTap: () => Navigator.of(context).pushNamed(RouteNames.settings),
-                    ),
-                    _buildSecondaryNavItem(
-                      context,
-                      icon: LucideIcons.logOut,
-                      label: '退出登录',
-                      onTap: () => _handleLogout(context),
-                    ),
-                    const SizedBox(height: 12),
-                  ];
-                  return Column(
+                  ],
+                  trailing: Column( // 修复：使用 Column 替代 Expanded 以防布局错误
                     mainAxisAlignment: MainAxisAlignment.end,
-                    children: items,
-                  );
-                },
-              ),
-            ),
-              );
+                    children: [
+                      const Divider(indent: 12, endIndent: 12),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.share2,
+                        label: '我的分享',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.share),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.cloud,
+                        label: 'WebDAV',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.webdav),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.download,
+                        label: '离线下载',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.remoteDownload),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.trash2,
+                        label: '回收站',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.recycleBin),
+                      ),
+                      const Divider(indent: 12, endIndent: 12),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.settings,
+                        label: '设置',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.settings),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.logOut,
+                        label: '退出登录',
+                        onTap: () => _handleLogout(context),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                );
               },
             ),
           ),
@@ -1202,6 +1281,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       child: Tooltip(
         message: label,
         preferBelow: false,
+        preferRight: true, // 修复：靠右侧弹出，防止盖住侧边栏
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           child: Icon(icon, size: 22, color: theme.hintColor),
