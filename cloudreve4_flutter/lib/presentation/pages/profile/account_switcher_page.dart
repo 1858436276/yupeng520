@@ -21,22 +21,35 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
     final currentServer = auth.currentServer;
     final currentUser = auth.user;
     final accounts = currentServer?.accounts ?? const <UserModel>[];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('切换账号')),
+      backgroundColor: theme.colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('切换账号', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        // 避让底部安全区
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 8,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
           _CurrentSiteCard(
             siteLabel: currentServer?.label ?? '未选择站点',
             siteUrl: currentServer?.baseUrl ?? '-',
             currentUser: currentUser,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           _SectionTitle(
             icon: LucideIcons.users,
             title: '当前站点账号',
@@ -124,19 +137,33 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
   Future<void> _showAccountActions(UserModel account) async {
     final auth = context.read<AuthProvider>();
     final isCurrent = auth.user?.id == account.id;
+    final theme = Theme.of(context);
 
     await showModalBottomSheet<void>(
       context: context,
-      showDragHandle: true,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) {
-        final theme = Theme.of(ctx);
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const SizedBox(height: 4),
+                Container(
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: UserAvatar(
                     userId: account.id,
                     email: account.email,
@@ -151,6 +178,7 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
                 ),
                 const SizedBox(height: 8),
                 ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   leading: Icon(
                     LucideIcons.trash2,
                     color: theme.colorScheme.error,
@@ -183,11 +211,13 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
   Future<void> _confirmDeleteAccount(UserModel account) async {
     final auth = context.read<AuthProvider>();
     final isCurrent = auth.user?.id == account.id;
+    final theme = Theme.of(context);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isCurrent ? '删除当前账号' : '删除账号'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(isCurrent ? '删除当前账号' : '删除账号', style: const TextStyle(fontWeight: FontWeight.w600)),
         content: Text(
           isCurrent
               ? '确定要删除并退出「${account.nickname}」吗？服务器配置会保留。'
@@ -201,7 +231,9 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('删除'),
           ),
@@ -239,9 +271,6 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
 
       setState(() => _isBusy = false);
 
-      // 只 push 登录页，不清空当前导航栈。
-      // 如果用户突然不想添加账号，按返回键会回到当前账号切换页，
-      // 原账号仍然保持登录，账号列表也不会出现空账号。
       await Navigator.of(context).pushNamed(
         RouteNames.login,
         arguments: const {'showBackButton': true},
@@ -259,10 +288,12 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
   }
 
   Future<void> _confirmLogout() async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('退出当前账号'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('退出当前账号', style: TextStyle(fontWeight: FontWeight.w600)),
         content: const Text('确定要退出当前账号吗？该账号会从当前站点账号列表中移除。'),
         actions: [
           TextButton(
@@ -272,7 +303,9 @@ class _AccountSwitcherPageState extends State<AccountSwitcherPage> {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('退出'),
           ),
@@ -310,6 +343,13 @@ class _CurrentSiteCard extends StatelessWidget {
     final displayName = currentUser?.nickname ?? '未登录';
 
     return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Row(
@@ -379,10 +419,18 @@ class _AccountTile extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Card(
+      elevation: 0,
       margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         onTap: onTap,
         onLongPress: onLongPress,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         leading: UserAvatar(
           userId: account.id,
           email: account.email,
@@ -402,13 +450,13 @@ class _AccountTile extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer,
+                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   '当前',
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onPrimaryContainer,
+                    color: theme.colorScheme.primary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -422,6 +470,7 @@ class _AccountTile extends StatelessWidget {
           ].join(' · '),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: theme.hintColor),
         ),
         trailing: Icon(
           isCurrent ? LucideIcons.checkCircle2 : LucideIcons.chevronRight,
@@ -438,20 +487,28 @@ class _EmptyAccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Row(
           children: [
             Icon(
               LucideIcons.userX,
-              color: Theme.of(context).hintColor,
+              color: theme.hintColor,
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 '当前站点还没有保存的账号',
-                style: TextStyle(color: Theme.of(context).hintColor),
+                style: TextStyle(color: theme.hintColor),
               ),
             ),
           ],
@@ -478,13 +535,23 @@ class _ActionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final color = destructive
-        ? Theme.of(context).colorScheme.error
-        : Theme.of(context).colorScheme.primary;
+        ? theme.colorScheme.error
+        : theme.colorScheme.primary;
 
     return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: Container(
           width: 42,
           height: 42,
@@ -501,8 +568,8 @@ class _ActionCard extends StatelessWidget {
             color: destructive ? color : null,
           ),
         ),
-        subtitle: Text(subtitle),
-        trailing: const Icon(LucideIcons.chevronRight, size: 20),
+        subtitle: Text(subtitle, style: TextStyle(color: theme.hintColor)),
+        trailing: Icon(LucideIcons.chevronRight, size: 20, color: theme.hintColor),
       ),
     );
   }
@@ -560,7 +627,7 @@ class _InfoChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.10),
+        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
