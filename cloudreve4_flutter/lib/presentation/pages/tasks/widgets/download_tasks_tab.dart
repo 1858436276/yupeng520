@@ -103,7 +103,11 @@ class _DownloadTasksTabState extends State<DownloadTasksTab> {
     ThemeData theme,
   ) {
     return ListView(
-      padding: const EdgeInsets.only(top: 8, bottom: 80),
+      // 修复：动态避让底部遮挡
+      padding: EdgeInsets.only(
+        top: 8, 
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       children: [
         _buildActiveSection(context, downloadManager, activeTasks),
         _buildFailedSection(context, downloadManager, activeTasks, theme),
