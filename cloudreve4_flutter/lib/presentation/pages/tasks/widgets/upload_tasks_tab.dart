@@ -87,7 +87,11 @@ class _UploadTasksTabState extends State<UploadTasksTab> {
     final theme = Theme.of(context);
 
     return ListView(
-      padding: const EdgeInsets.only(top: 8, bottom: 80),
+      // 修复：读取 AppShell 注入的底部安全区，避免被悬浮 Dock 遮挡
+      padding: EdgeInsets.only(
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       children: [
         _buildActiveSection(context, uploadManager, activeTasks),
         _buildFailedSection(context, uploadManager, activeTasks, theme),
