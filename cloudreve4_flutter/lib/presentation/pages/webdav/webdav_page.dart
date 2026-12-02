@@ -40,15 +40,21 @@ class _WebdavPageState extends State<WebdavPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('WebDAV'),
+        title: const Text('WebDAV', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(LucideIcons.refreshCw),
+            icon: const Icon(LucideIcons.refreshCw, size: 20),
             onPressed: () => _loadAccounts(),
             tooltip: '刷新',
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Column(
@@ -61,10 +67,21 @@ class _WebdavPageState extends State<WebdavPage> {
         builder: (context, constraints) {
           final isDesktop = constraints.maxWidth >= 800;
           if (isDesktop) return const SizedBox.shrink();
-          return FloatingActionButton.extended(
-            onPressed: () => _showCreateDialog(context),
-            label: const Text('添加账户'),
-            icon: const Icon(LucideIcons.plus),
+          return Padding(
+            // 避让悬浮底栏
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.paddingOf(context).bottom + 16,
+              right: 4,
+            ),
+            child: FloatingActionButton.extended(
+              onPressed: () => _showCreateDialog(context),
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              label: const Text('添加账户', style: TextStyle(fontWeight: FontWeight.w600)),
+              icon: const Icon(LucideIcons.plus, size: 20),
+            ),
           );
         },
       ),
@@ -74,24 +91,25 @@ class _WebdavPageState extends State<WebdavPage> {
   Widget _buildSearchBar() {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       child: SizedBox(
-        height: 40,
+        height: 44,
         child: TextField(
           controller: _searchController,
           decoration: InputDecoration(
             hintText: '搜索 WebDAV 账户...',
-            prefixIcon: const Icon(LucideIcons.search, size: 20),
+            hintStyle: TextStyle(color: theme.hintColor, fontSize: 14),
+            prefixIcon: Icon(LucideIcons.search, size: 20, color: theme.hintColor),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(22),
               borderSide: BorderSide.none,
             ),
             filled: true,
-            fillColor: theme.colorScheme.surfaceContainerHighest
-                .withValues(alpha: 0.5),
-            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+            contentPadding: const EdgeInsets.symmetric(vertical: 0),
             isDense: true,
           ),
+          style: const TextStyle(fontSize: 14),
           onChanged: (value) {
             _searchQuery = value.toLowerCase();
             setState(() {});
@@ -120,6 +138,7 @@ class _WebdavPageState extends State<WebdavPage> {
 
     return RefreshIndicator(
       onRefresh: () => _loadAccounts(),
+      color: Theme.of(context).colorScheme.primary,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isDesktop = constraints.maxWidth >= 800;
@@ -134,81 +153,103 @@ class _WebdavPageState extends State<WebdavPage> {
   // ─── 桌面端布局 ───
 
   Widget _buildDesktopLayout(List<DavAccountModel> accounts) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       child: Column(
         children: [
           SizedBox(
             width: double.infinity,
             child: Card(
+              elevation: 0,
               margin: EdgeInsets.zero,
+              color: colorScheme.surface,
               clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                  width: 1,
+                ),
+              ),
               child: DataTable(
-              headingRowColor:
-                  WidgetStateProperty.all(colorScheme.surfaceContainerHighest),
-              columnSpacing: 24,
-              columns: const [
-                DataColumn(label: Text('名称', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('URI', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('密码', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('创建时间', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
-              ],
-              rows: accounts.map((account) {
-                return DataRow(
-                  cells: [
-                    DataCell(
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 200),
-                        child: Row(
+                headingRowColor:
+                    WidgetStateProperty.all(colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)),
+                columnSpacing: 24,
+                horizontalMargin: 20,
+                columns: const [
+                  DataColumn(label: Text('名称', style: TextStyle(fontWeight: FontWeight.bold))),
+                  DataColumn(label: Text('URI', style: TextStyle(fontWeight: FontWeight.bold))),
+                  DataColumn(label: Text('密码', style: TextStyle(fontWeight: FontWeight.bold))),
+                  DataColumn(label: Text('创建时间', style: TextStyle(fontWeight: FontWeight.bold))),
+                  DataColumn(label: Text('操作', style: TextStyle(fontWeight: FontWeight.bold))),
+                ],
+                rows: accounts.map((account) {
+                  return DataRow(
+                    cells: [
+                      DataCell(
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 200),
+                          child: Row(
+                            children: [
+                              _buildAccountIcon(colorScheme, size: 18),
+                              const SizedBox(width: 12),
+                              Expanded(child: Text(account.name, overflow: TextOverflow.ellipsis)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      DataCell(Text(account.uri, style: const TextStyle(fontSize: 12))),
+                      DataCell(Text(_maskPassword(account.password),
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 12))),
+                      DataCell(Text(_formatDate(account.createdAt), style: const TextStyle(fontSize: 12))),
+                      DataCell(
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            _buildAccountIcon(colorScheme, size: 18),
-                            const SizedBox(width: 12),
-                            Expanded(child: Text(account.name, overflow: TextOverflow.ellipsis)),
+                            _buildActionButton(
+                              icon: LucideIcons.copy,
+                              tooltip: '复制凭据',
+                              onPressed: () => _copyCredentials(context, account),
+                            ),
+                            _buildActionButton(
+                              icon: LucideIcons.pencil,
+                              tooltip: '编辑',
+                              onPressed: () => _showEditDialog(context, account),
+                            ),
+                            _buildActionButton(
+                              icon: LucideIcons.trash2,
+                              tooltip: '删除',
+                              color: colorScheme.error,
+                              onPressed: () => _showDeleteDialog(context, account),
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                    DataCell(Text(account.uri, style: const TextStyle(fontSize: 12))),
-                    DataCell(Text(_maskPassword(account.password),
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12))),
-                    DataCell(Text(_formatDate(account.createdAt), style: const TextStyle(fontSize: 12))),
-                    DataCell(
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildActionButton(
-                            icon: LucideIcons.copy,
-                            tooltip: '复制凭据',
-                            onPressed: () => _copyCredentials(context, account),
-                          ),
-                          _buildActionButton(
-                            icon: LucideIcons.pencil,
-                            tooltip: '编辑',
-                            onPressed: () => _showEditDialog(context, account),
-                          ),
-                          _buildActionButton(
-                            icon: LucideIcons.trash2,
-                            tooltip: '删除',
-                            color: colorScheme.error,
-                            onPressed: () => _showDeleteDialog(context, account),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              }).toList(),
+                    ],
+                  );
+                }).toList(),
+              ),
             ),
           ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: () => _showCreateDialog(context),
             icon: const Icon(LucideIcons.plus, size: 18),
             label: const Text('添加账户'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            ),
           ),
+          const SizedBox(height: 32),
         ],
       ),
     );
@@ -219,52 +260,76 @@ class _WebdavPageState extends State<WebdavPage> {
   Widget _buildMobileLayout(List<DavAccountModel> accounts) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       itemCount: accounts.length,
       itemBuilder: (context, index) {
         final account = accounts[index];
-        return InkWell(
-          onTap: () => _showMobileActionMenu(account),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: Row(
-              children: [
-                _buildAccountIcon(colorScheme),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        account.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: colorScheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+              width: 1,
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => _showMobileActionMenu(account),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    _buildAccountIcon(colorScheme),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            account.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${account.uri}  ·  ${_maskPassword(account.password)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.hintColor,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${account.uri}  ·  ${_maskPassword(account.password)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.hintColor,
-                        ),
+                    ),
+                    IconButton(
+                      icon: const Icon(LucideIcons.moreVertical, size: 20),
+                      onPressed: () => _showMobileActionMenu(account),
+                      color: theme.hintColor,
+                      style: IconButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(36, 36),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                IconButton(
-                  icon: const Icon(LucideIcons.moreVertical, size: 18),
-                  onPressed: () => _showMobileActionMenu(account),
-                  style: IconButton.styleFrom(
-                    padding: const EdgeInsets.all(8),
-                    minimumSize: const Size(36, 36),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -276,13 +341,13 @@ class _WebdavPageState extends State<WebdavPage> {
 
   Widget _buildAccountIcon(ColorScheme colorScheme, {double size = 18}) {
     return Container(
-      width: 36,
-      height: 36,
+      width: 38,
+      height: 38,
       decoration: BoxDecoration(
-        color: colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(8),
+        color: colorScheme.primaryContainer.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Icon(LucideIcons.cloud, color: colorScheme.onPrimaryContainer, size: size),
+      child: Icon(LucideIcons.cloud, color: colorScheme.primary, size: size),
     );
   }
 
@@ -299,7 +364,7 @@ class _WebdavPageState extends State<WebdavPage> {
       onPressed: onPressed,
       tooltip: tooltip,
       style: IconButton.styleFrom(
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(6),
         minimumSize: const Size(32, 32),
       ),
     );
@@ -322,15 +387,27 @@ class _WebdavPageState extends State<WebdavPage> {
   // ─── 移动端菜单 ───
 
   void _showMobileActionMenu(DavAccountModel account) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     showModalBottomSheet(
       context: context,
+      backgroundColor: colorScheme.surface,
       shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
             ListTile(
               leading: const Icon(LucideIcons.copy),
               title: const Text('复制凭据'),
@@ -355,6 +432,7 @@ class _WebdavPageState extends State<WebdavPage> {
                 _showDeleteDialog(this.context, account);
               },
             ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -366,16 +444,26 @@ class _WebdavPageState extends State<WebdavPage> {
   Widget _buildEmptyState() {
     final theme = Theme.of(context);
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(LucideIcons.cloud, size: 48, color: theme.colorScheme.outline),
-          const SizedBox(height: 16),
-          Text('暂无 WebDAV 账户', style: TextStyle(color: theme.hintColor)),
-          const SizedBox(height: 8),
-          Text('点击下方按钮添加账户',
-              style: TextStyle(fontSize: 12, color: theme.hintColor)),
-        ],
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(LucideIcons.cloud, size: 48, color: theme.colorScheme.outline),
+            ),
+            const SizedBox(height: 16),
+            Text('暂无 WebDAV 账户', style: TextStyle(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w500)),
+            const SizedBox(height: 8),
+            Text('点击下方按钮添加账户',
+                style: TextStyle(fontSize: 13, color: theme.hintColor)),
+          ],
+        ),
       ),
     );
   }
@@ -383,13 +471,23 @@ class _WebdavPageState extends State<WebdavPage> {
   Widget _buildNoSearchResult() {
     final theme = Theme.of(context);
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(LucideIcons.searchX, size: 48, color: theme.colorScheme.outline),
-          const SizedBox(height: 16),
-          Text('没有找到 "$_searchQuery"', style: TextStyle(color: theme.hintColor)),
-        ],
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(LucideIcons.searchX, size: 48, color: theme.colorScheme.outline),
+            ),
+            const SizedBox(height: 16),
+            Text('没有找到 "$_searchQuery"', style: TextStyle(color: theme.hintColor)),
+          ],
+        ),
       ),
     );
   }
@@ -397,22 +495,35 @@ class _WebdavPageState extends State<WebdavPage> {
   Widget _buildErrorState() {
     final theme = Theme.of(context);
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(LucideIcons.alertCircle, size: 48, color: theme.colorScheme.error),
-          const SizedBox(height: 16),
-          Text('加载失败', style: TextStyle(color: theme.hintColor)),
-          const SizedBox(height: 8),
-          Text(_errorMessage ?? '未知错误',
-              style: TextStyle(fontSize: 12, color: theme.hintColor)),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            icon: const Icon(LucideIcons.refreshCw, size: 18),
-            label: const Text('重试'),
-            onPressed: _loadAccounts,
-          ),
-        ],
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.error.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(LucideIcons.alertCircle, size: 48, color: theme.colorScheme.error),
+            ),
+            const SizedBox(height: 16),
+            Text('加载失败', style: TextStyle(color: theme.hintColor)),
+            const SizedBox(height: 8),
+            Text(_errorMessage ?? '未知错误',
+                style: TextStyle(fontSize: 12, color: theme.hintColor)),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              icon: const Icon(LucideIcons.refreshCw, size: 18),
+              label: const Text('重试'),
+              onPressed: _loadAccounts,
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -475,6 +586,21 @@ class _WebdavPageState extends State<WebdavPage> {
     if (mounted) ToastHelper.success('凭据已复制到剪贴板');
   }
 
+  // ─── 公共输入框样式 ───
+  InputDecoration _dialogInputDecoration(String label, String hint, IconData icon) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixIcon: Icon(icon, size: 20),
+      filled: true,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    );
+  }
+
   Future<void> _showCreateDialog(BuildContext context) async {
     final nameController = TextEditingController();
     final uriController = TextEditingController();
@@ -484,6 +610,7 @@ class _WebdavPageState extends State<WebdavPage> {
     final created = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('添加 WebDAV 账户'),
         content: SizedBox(
           width: 400,
@@ -492,44 +619,28 @@ class _WebdavPageState extends State<WebdavPage> {
             children: [
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(
-                  labelText: '名称',
-                  hintText: '请输入备注名称',
-                  prefixIcon: Icon(LucideIcons.tag),
-                ),
+                decoration: _dialogInputDecoration('名称', '请输入备注名称', LucideIcons.tag),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               TextField(
                 controller: uriController,
-                decoration: const InputDecoration(
-                  labelText: 'URI',
-                  hintText: '/ or /folder',
-                  prefixIcon: Icon(LucideIcons.link),
-                ),
+                decoration: _dialogInputDecoration('URI', '/ or /folder', LucideIcons.link),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: proxyController,
-                      decoration: const InputDecoration(
-                        labelText: '反向代理',
-                        hintText: 'true/false',
-                        prefixIcon: Icon(LucideIcons.arrowLeftRight),
-                      ),
+                      decoration: _dialogInputDecoration('反向代理', 'true/false', LucideIcons.arrowLeftRight),
                       keyboardType: TextInputType.text,
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: TextField(
                       controller: readonlyController,
-                      decoration: const InputDecoration(
-                        labelText: '只读',
-                        hintText: 'true/false',
-                        prefixIcon: Icon(LucideIcons.eyeOff),
-                      ),
+                      decoration: _dialogInputDecoration('只读', 'true/false', LucideIcons.eyeOff),
                       keyboardType: TextInputType.text,
                     ),
                   ),
@@ -545,6 +656,9 @@ class _WebdavPageState extends State<WebdavPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('创建'),
           ),
         ],
@@ -592,6 +706,7 @@ class _WebdavPageState extends State<WebdavPage> {
     final updated = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('编辑 WebDAV 账户'),
         content: SizedBox(
           width: 400,
@@ -600,20 +715,12 @@ class _WebdavPageState extends State<WebdavPage> {
             children: [
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(
-                  labelText: '名称',
-                  hintText: '请输入备注名称',
-                  prefixIcon: Icon(LucideIcons.tag),
-                ),
+                decoration: _dialogInputDecoration('名称', '请输入备注名称', LucideIcons.tag),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               TextField(
                 controller: uriController,
-                decoration: const InputDecoration(
-                  labelText: 'URI',
-                  hintText: 'cloudreve://my',
-                  prefixIcon: Icon(LucideIcons.link),
-                ),
+                decoration: _dialogInputDecoration('URI', 'cloudreve://my', LucideIcons.link),
               ),
             ],
           ),
@@ -625,6 +732,9 @@ class _WebdavPageState extends State<WebdavPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('保存'),
           ),
         ],
@@ -665,6 +775,7 @@ class _WebdavPageState extends State<WebdavPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('删除账户'),
         content: Text('确定要删除 WebDAV 账户 "${account.name}" 吗？'),
         actions: [
@@ -674,7 +785,11 @@ class _WebdavPageState extends State<WebdavPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('删除'),
           ),
         ],
