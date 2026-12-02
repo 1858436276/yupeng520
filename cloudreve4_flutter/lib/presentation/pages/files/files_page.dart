@@ -92,29 +92,19 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
   final ScrollController _breadcrumbController = ScrollController();
   Object? _lastViewportFillToken;
 
-  // 滑动手势追踪
   Offset? _swipeStartPos;
   DateTime? _swipeStartTime;
 
-  // 桌面端分类 Tab 索引
   int _desktopCategoryIndex = 0;
 
-  // 桌面端首页概览折叠状态
   bool _isSummaryCollapsed = false;
-
-  // 高亮自动滚动期间屏蔽 scroll listener 的 summary 折叠触发，防止 AnimatedSize
-  // 收缩 (620ms) 与 animateTo 同时进行时 maxScrollExtent 变化导致目标偏移被 clamp，
-  // 视觉上呈现"定位后又滑回去"。
   bool _isAutoScrollingToHighlight = false;
 
-  // 桌面端首页概览区：进入子目录/分类后默认收起；只通过滚轮在顶部拉回，不再显示鼠标悬停锚点。
   String? _lastListAutoScrollHighlightPath;
   String? _lastGridAutoScrollHighlightPath;
 
-  // 文件夹精准拖拽上传：子文件夹 DropTarget 命中时，抑制外层当前目录 DropTarget。
   int _explicitFolderDropSerial = 0;
 
-  // 桌面端分类 Tab 下划线动画控制器
   late final AnimationController _tabUnderlineController;
 
   @override
@@ -144,7 +134,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
       }
     });
 
-    // 上传完成 -> 自动刷新当前目录文件列表
     UploadService.instance.onUploadCompleted = (targetPath, fileName) {
       if (!mounted) return;
       final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
@@ -201,7 +190,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
   }
 
   void _scheduleLoadMoreIfViewportNotFilled(FileManagerProvider fileManager) {
-    // offset 分页模式无 next_token，用 currentPage 作为视口填充去重键。
     final fillKey = fileManager.useOffsetPagination
         ? fileManager.currentPage
         : fileManager.nextPageToken;
@@ -236,11 +224,8 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     BuildContext context,
     FileManagerProvider fileManager,
   ) {
-    final safeBottom = MediaQuery.of(context).padding.bottom;
-    // AppShell bottom navigation / selection bar and the floating upload button
-    // can visually cover the last row on Android. Give the list a real scrollable
-    // tail so the final file can move above those overlays.
-    return safeBottom + (fileManager.hasSelection ? 104.0 : 116.0);
+    // 修复：因为 AppShell 已经注入了悬浮底栏的高度，这里只需要读取全局安全区，加上常规的间距即可。
+    return MediaQuery.paddingOf(context).bottom + 24.0;
   }
 
   void _onScrollForSummaryCollapse() {
@@ -253,9 +238,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     }
   }
 
-  /// 调度搜索结果高亮跳转：宽屏需先同步折叠 summary（避免 AnimatedSize 与滚动并发触发
-  /// maxScrollExtent 漂移），等折叠动画结束后再 jumpTo 直接定位；窄屏端没有 summary，
-  /// 直接 jumpTo。FileListItem / FileGridItem 自带的高亮闪烁动画提供视觉反馈。
   void _scheduleHighlightJump(double? Function() computeOffset) {
     void doJump() {
       if (!mounted || !_scrollController.hasClients) {
@@ -283,7 +265,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
       }
       if (needCollapse) {
         setState(() => _isSummaryCollapsed = true);
-        // AnimatedSize 收缩 620ms，等结束再 jump，避免 viewport 变化导致 clamp。
         Future.delayed(const Duration(milliseconds: 660), doJump);
       } else {
         doJump();
@@ -295,14 +276,11 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     if (event is! PointerScrollEvent || !_scrollController.hasClients) return;
 
     final nearTop = _scrollController.position.pixels <= 8;
-    // 只在文件列表区域监听滚轮。顶部最近/转存模块有横向滚动，不能用它触发展开/收起。
-    // 在列表顶部继续向上滚动时，才把最近/转存模块拉下来。
     if (_isSummaryCollapsed && nearTop && event.scrollDelta.dy < 0) {
       setState(() => _isSummaryCollapsed = false);
       return;
     }
 
-    // 在文件列表区域向下浏览时收起顶部概览区。
     if (!_isSummaryCollapsed && event.scrollDelta.dy > 0) {
       setState(() => _isSummaryCollapsed = true);
     }
@@ -310,7 +288,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
 
   bool _handleKeyEvent(KeyEvent event) {
     if (!mounted || event is! KeyDownEvent) return false;
-    // Ctrl+F / Cmd+F -> 打开搜索
     if (event.logicalKey == LogicalKeyboardKey.keyF &&
         (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) {
       if (ModalRoute.of(context)?.isCurrent == false) return false;
@@ -335,7 +312,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     final duration = DateTime.now().difference(_swipeStartTime!);
     _swipeStartPos = null;
     _swipeStartTime = null;
-    // 从右往左快速滑动 -> 返回上一级
     if (dx < -150 && dx.abs() > dy.abs() * 1.5 && duration.inMilliseconds < 500) {
       final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
       if (fileManager.currentPath != '/') {
@@ -346,7 +322,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
 
   void _showFileInfo(FileModel file) {
     setState(() => _infoFile = file);
-    // 等待下一帧 rebuild 完成，endDrawer 从 null 变为非 null 后再打开
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scaffoldKey.currentState?.openEndDrawer();
     });
@@ -357,15 +332,30 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     required List<FileModel> selectedFiles,
     FileModel? anchorFile,
   }) {
+    final theme = Theme.of(context);
     final hasFolder = selectedFiles.any((file) => file.isFolder);
     final singleFile = selectedFiles.length == 1 ? (anchorFile ?? selectedFiles.first) : null;
 
     showModalBottomSheet<void>(
       context: context,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
             if (singleFile != null) ...[
               if (!singleFile.isFolder) ...[
                 ListTile(
@@ -402,6 +392,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
                   _showFileInfo(singleFile);
                 },
               ),
+              const Divider(height: 1),
             ],
             ListTile(
               leading: const Icon(Icons.drive_file_move_outline),
@@ -461,8 +452,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  // ---- Desktop category tab handling ----
-
   void _onDesktopCategoryTap(int index) {
     final tab = _desktopCategories[index];
     if (tab.isNavigation) {
@@ -474,8 +463,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
 
     setState(() {
       _desktopCategoryIndex = index;
-      // “全部”是首页视图，必须直接展开最近文件/转存文件模块；
-      // 其它分类仍默认收起，等用户在列表顶部向上滚轮时再拉出。
       _isSummaryCollapsed = !shouldShowSummary;
     });
 
@@ -520,8 +507,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     fileManager.enterFolder(path);
   }
 
-  // ---- 构建方法 ----
-
   @override
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width >= 1000;
@@ -541,6 +526,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
   }
 
   PreferredSizeWidget _buildMobileAppBar(BuildContext context) {
+    final theme = Theme.of(context);
     return PreferredSize(
       preferredSize: const Size.fromHeight(kToolbarHeight),
       child: Consumer<FileManagerProvider>(
@@ -553,18 +539,19 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
                 tooltip: '取消选择',
                 onPressed: () => fileManager.clearSelection(),
               ),
-              centerTitle: true,
               title: Text('已选中 ${fileManager.selectedFiles.length} 个文件'),
               actions: [
                 TextButton(
                   onPressed: () => fileManager.selectAll(),
                   child: const Text('全选'),
                 ),
+                const SizedBox(width: 8),
               ],
             );
           }
 
           return AppBar(
+            centerTitle: false, // 修复：确保面包屑靠左，不被全局居中覆盖
             title: _buildMobileBreadcrumb(context, fileManager),
             actions: _buildMobileActions(),
           );
@@ -573,25 +560,19 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  /// 桌面端整体布局：顶栏 + Summary + 分类 Tabs + 文件列表
   Widget _buildDesktopBody(BuildContext context) {
     final fileManager = Provider.of<FileManagerProvider>(context);
     final isAtRoot = fileManager.currentPath == '/';
 
-    // 返回根目录时同步分类 Tab 到"全部"
     if (isAtRoot && fileManager.activeCategory == null && _desktopCategoryIndex != 0) {
       _desktopCategoryIndex = 0;
     }
 
     final column = Column(
       children: [
-        // 顶部概览区：进入子目录/分类时收起，不再生成独立大页面；通过滚轮回到顶部时再展开。
         _buildDesktopSummaryAnchor(context, fileManager),
-        // 分类栏始终留在同一页面顶部，子目录只刷新下面的文件列表。
         _buildDesktopCategoryTabs(context, Theme.of(context).colorScheme, fileManager),
-        // 上传 / 新建文件夹 / 新建文件 + 右侧工具栏始终固定在第二行。
         _buildDesktopRootMutationRow(context, fileManager),
-        // 文件列表
         Expanded(child: _buildDesktopFileList(context)),
       ],
     );
@@ -643,10 +624,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  /// Inline selection action buttons for the desktop category action bar.
-  ///
-  /// Compact Windows-style capsule. The cancel X stays outside the capsule so it
-  /// does not replace the old cancel-selection affordance.
   Widget _buildDesktopSelectionActions(FileManagerProvider fileManager) {
     final colorScheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
@@ -690,15 +667,8 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
             color: colorScheme.surface,
             borderRadius: BorderRadius.circular(5),
             border: Border.all(
-              color: theme.dividerColor.withValues(alpha: 0.45),
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.025),
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ],
           ),
           clipBehavior: Clip.antiAlias,
           child: Row(
@@ -847,7 +817,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
         child: VerticalDivider(
           width: 1,
           thickness: 1,
-          color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
+          color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
         ),
       ),
     );
@@ -886,12 +856,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
   }
 
 
-  /// Desktop action row below category tabs and above table header.
-  ///
-  /// Left side is always upload / create folder / create file. Right side is
-  /// search / sort / view / refresh when there is no selection, and is replaced
-  /// by selected count / share / download / delete / more / cancel when files
-  /// are selected.
   Widget _buildDesktopRootMutationRow(
     BuildContext context,
     FileManagerProvider fileManager,
@@ -1047,22 +1011,10 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-
-  /// Compatibility slot used by the legacy desktop AppBar wrapper.
-  ///
-  /// The active desktop file page now uses [_buildDesktopRightToolbar] for the
-  /// right side of the second toolbar row. Some older desktop app-bar code still
-  /// calls this method, so keep it as a thin wrapper to avoid analyzer/build
-  /// failures while preserving the same animated selection/default toolbar logic.
   Widget _buildDesktopAnimatedSelectionSlot(FileManagerProvider fileManager) {
     return _buildDesktopRightToolbar(context, fileManager);
   }
 
-
-  /// Desktop category tab bar at root directory.
-  ///
-  /// This top row contains only category tabs. The right side intentionally
-  /// stays empty; all file actions live in the second toolbar row.
   Widget _buildDesktopCategoryTabs(BuildContext context, ColorScheme colorScheme, FileManagerProvider fileManager) {
     final theme = Theme.of(context);
 
@@ -1138,7 +1090,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  /// 循环解码路径段，处理多重 URL 编码（如 %25E4%25B8%25AD -> 中文）
   String _decodePathSegment(String segment) {
     var decoded = segment;
     for (var i = 0; i < 5; i++) {
@@ -1159,7 +1110,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     final pathParts = fileManager.currentPath.split('/');
     pathParts.removeWhere((part) => part.isEmpty);
 
-    // 路径变化后自动滚动到末尾
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_breadcrumbController.hasClients) {
         _breadcrumbController.animateTo(
@@ -1306,12 +1256,9 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  // ---- SpeedDial FAB ----
-
   Widget _buildSpeedDialFAB() {
     return Consumer<FileManagerProvider>(
       builder: (context, fileManager, _) {
-        // 手机端进入多选后隐藏悬浮加号，避免遮挡底部多选工具栏和勾选操作。
         if (fileManager.hasSelection) return const SizedBox.shrink();
 
         return SpeedDialFab(
@@ -1332,8 +1279,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  // ---- Body ----
-
   Widget _buildBody(BuildContext context) {
     final fileManager = Provider.of<FileManagerProvider>(context);
     final child = _buildFileList(context);
@@ -1348,9 +1293,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
   void _handleDroppedFiles(List<XFile> droppedFiles) {
     final serialAtDrop = _explicitFolderDropSerial;
 
-    // Nested folder DropTarget and the page DropTarget can both receive the same
-    // desktop drop event. Delay the page-level upload briefly so an exact folder
-    // target can mark the event as consumed first.
     Future<void>.delayed(const Duration(milliseconds: 120), () {
       if (!mounted || serialAtDrop != _explicitFolderDropSerial) return;
       final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
@@ -1450,7 +1392,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
           return _buildRefreshableEmptyFolder(fileManager);
         }
 
-        // Summary panel 已移至 AppBar 中，body 只显示文件列表
         if (fileManager.viewType == FileViewType.list) {
           return _buildListView(context, fileManager);
         }
@@ -1460,10 +1401,10 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  /// 空文件夹也可下拉刷新：外层套 RefreshIndicator + 可滚动容器。
   Widget _buildRefreshableEmptyFolder(FileManagerProvider fileManager) {
     return RefreshIndicator(
       onRefresh: () => _onRefresh(fileManager),
+      color: Theme.of(context).colorScheme.primary,
       child: LayoutBuilder(
         builder: (context, constraints) => ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -1479,20 +1420,32 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
   }
 
   Widget _buildErrorView(BuildContext context, FileManagerProvider fileManager) {
+    final theme = Theme.of(context);
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.error_outline, size: 64, color: Theme.of(context).colorScheme.error),
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.error.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.error_outline, size: 56, color: theme.colorScheme.error),
+          ),
           const SizedBox(height: 16),
           Text(
             fileManager.errorMessage!,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Theme.of(context).hintColor),
+            style: TextStyle(color: theme.hintColor),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
           FilledButton(
             onPressed: () => fileManager.loadFiles(),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+            ),
             child: const Text('重试'),
           ),
         ],
@@ -1524,7 +1477,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     final itemCount = fileManager.files.length + (fileManager.hasMore || fileManager.isLoadingMore ? 1 : 0);
     _scheduleLoadMoreIfViewportNotFilled(fileManager);
 
-    // 高亮文件时滚动到对应位置
     if (fileManager.highlightPath != null &&
         fileManager.highlightPath != _lastListAutoScrollHighlightPath) {
       final highlightPath = fileManager.highlightPath!;
@@ -1556,67 +1508,68 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => _onRefresh(fileManager),
+            color: Theme.of(context).colorScheme.primary,
             child: NotificationListener<ScrollNotification>(
               onNotification: (notification) => _handleFileScrollNotification(notification, fileManager),
               child: Listener(
                 onPointerSignal: _onPointerSignal,
                 child: ListView.builder(
                   controller: _scrollController,
-                key: PageStorageKey('files_list_${fileManager.currentPath}'),
-                cacheExtent: 900,
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: EdgeInsets.only(
-                  bottom: isDesktop ? 8 : _mobileFileListBottomPadding(context, fileManager),
-                ),
-                itemCount: itemCount,
-                itemBuilder: (context, index) {
-                  if (index >= fileManager.files.length) {
-                    return _buildLoadMoreIndicator(context, fileManager);
-                  }
-                  final file = fileManager.files[index];
-                  final isSelected = fileManager.selectedFiles.contains(file.path);
+                  key: PageStorageKey('files_list_${fileManager.currentPath}'),
+                  cacheExtent: 900,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.only(
+                    bottom: isDesktop ? 8 : _mobileFileListBottomPadding(context, fileManager),
+                  ),
+                  itemCount: itemCount,
+                  itemBuilder: (context, index) {
+                    if (index >= fileManager.files.length) {
+                      return _buildLoadMoreIndicator(context, fileManager);
+                    }
+                    final file = fileManager.files[index];
+                    final isSelected = fileManager.selectedFiles.contains(file.path);
 
-                  return FileListItem(
-                    key: ValueKey('file_${file.id}'),
-                    file: file,
-                    isSelected: isSelected,
-                    isHighlighted: file.path == fileManager.highlightPath,
-                    showCheckbox: showCheckbox,
-                    alwaysShowMobileCheckbox: !isDesktop,
-                    index: index,
-                    isDesktop: isDesktop,
-                    onTap: () {
-                      _fabKey.currentState?.hide();
-                      _fabKey.currentState?.scheduleShow();
-                      if (showCheckbox) {
-                        fileManager.toggleSelection(file.path);
-                      } else if (file.isFolder) {
-                        _enterFolderFromCurrentContext(fileManager, file);
-                      } else {
-                        _openFile(context, file);
-                      }
-                    },
-                    onSelect: () => fileManager.toggleSelection(file.path),
-                    onDownload: () => _downloadFile(context, fileManager, file),
-                    onOpenInBrowser: !file.isFolder ? () => _openInBrowser(context, file) : null,
-                    onOpenInCloudreveApp: !file.isFolder ? () => _openInCloudreveApp(context, file) : null,
-                    onRename: () => FileOperationDialogs.showRenameDialog(context, fileManager, file),
-                    onMove: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, false),
-                    onCopy: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, true),
-                    onShare: () => FileOperationDialogs.showShareDialog(context, file),
-                    onDelete: () => FileOperationDialogs.showDeleteSingleConfirmation(context, fileManager, file),
-                    onInfo: () => _showFileInfo(file),
-                    onCompress: () => FileOperationDialogs.showCompressDialog(context, fileManager, [file]),
-                    onExtract: !file.isFolder && FileUtils.isArchiveFile(file.name)
-                        ? () => FileOperationDialogs.showExtractDialog(context, fileManager, file)
-                        : null,
-                    onDropFiles: file.isFolder
-                        ? (files) => _handleDroppedFilesToFolder(file, files)
-                        : null,
-                  );
-                },
+                    return FileListItem(
+                      key: ValueKey('file_${file.id}'),
+                      file: file,
+                      isSelected: isSelected,
+                      isHighlighted: file.path == fileManager.highlightPath,
+                      showCheckbox: showCheckbox,
+                      alwaysShowMobileCheckbox: !isDesktop,
+                      index: index,
+                      isDesktop: isDesktop,
+                      onTap: () {
+                        _fabKey.currentState?.hide();
+                        _fabKey.currentState?.scheduleShow();
+                        if (showCheckbox) {
+                          fileManager.toggleSelection(file.path);
+                        } else if (file.isFolder) {
+                          _enterFolderFromCurrentContext(fileManager, file);
+                        } else {
+                          _openFile(context, file);
+                        }
+                      },
+                      onSelect: () => fileManager.toggleSelection(file.path),
+                      onDownload: () => _downloadFile(context, fileManager, file),
+                      onOpenInBrowser: !file.isFolder ? () => _openInBrowser(context, file) : null,
+                      onOpenInCloudreveApp: !file.isFolder ? () => _openInCloudreveApp(context, file) : null,
+                      onRename: () => FileOperationDialogs.showRenameDialog(context, fileManager, file),
+                      onMove: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, false),
+                      onCopy: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, true),
+                      onShare: () => FileOperationDialogs.showShareDialog(context, file),
+                      onDelete: () => FileOperationDialogs.showDeleteSingleConfirmation(context, fileManager, file),
+                      onInfo: () => _showFileInfo(file),
+                      onCompress: () => FileOperationDialogs.showCompressDialog(context, fileManager, [file]),
+                      onExtract: !file.isFolder && FileUtils.isArchiveFile(file.name)
+                          ? () => FileOperationDialogs.showExtractDialog(context, fileManager, file)
+                          : null,
+                      onDropFiles: file.isFolder
+                          ? (files) => _handleDroppedFilesToFolder(file, files)
+                          : null,
+                    );
+                  },
+                ),
               ),
-            ),
             ),
           ),
         ),
@@ -1640,7 +1593,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     final itemCount = fileManager.files.length + (fileManager.hasMore || fileManager.isLoadingMore ? 1 : 0);
     _scheduleLoadMoreIfViewportNotFilled(fileManager);
 
-    // 高亮文件时滚动到对应位置
     if (fileManager.highlightPath != null &&
         fileManager.highlightPath != _lastGridAutoScrollHighlightPath) {
       final highlightPath = fileManager.highlightPath!;
@@ -1661,74 +1613,75 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
 
     return RefreshIndicator(
       onRefresh: () => _onRefresh(fileManager),
+      color: Theme.of(context).colorScheme.primary,
       child: NotificationListener<ScrollNotification>(
         onNotification: (notification) => _handleFileScrollNotification(notification, fileManager),
         child: Listener(
           onPointerSignal: _onPointerSignal,
           child: GridView.builder(
             controller: _scrollController,
-          key: PageStorageKey('files_grid_${fileManager.currentPath}'),
-          cacheExtent: 1100,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.fromLTRB(
-            horizontalPadding,
-            8,
-            horizontalPadding,
-            isDesktop ? 8 : _mobileFileListBottomPadding(context, fileManager),
-          ),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: spacing,
-            crossAxisSpacing: spacing,
-            mainAxisExtent: tileHeight,
-          ),
-          itemCount: itemCount,
-          itemBuilder: (context, index) {
-            if (index >= fileManager.files.length) {
-              return _buildGridLoadMoreIndicator(context, fileManager);
-            }
-            final file = fileManager.files[index];
-            final isSelected = fileManager.selectedFiles.contains(file.path);
+            key: PageStorageKey('files_grid_${fileManager.currentPath}'),
+            cacheExtent: 1100,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              8,
+              horizontalPadding,
+              isDesktop ? 8 : _mobileFileListBottomPadding(context, fileManager),
+            ),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: crossAxisCount,
+              mainAxisSpacing: spacing,
+              crossAxisSpacing: spacing,
+              mainAxisExtent: tileHeight,
+            ),
+            itemCount: itemCount,
+            itemBuilder: (context, index) {
+              if (index >= fileManager.files.length) {
+                return _buildGridLoadMoreIndicator(context, fileManager);
+              }
+              final file = fileManager.files[index];
+              final isSelected = fileManager.selectedFiles.contains(file.path);
 
-            return FileGridItem(
-              key: ValueKey('file_grid_${file.id}'),
-              file: file,
-              isSelected: isSelected,
-              isHighlighted: file.path == fileManager.highlightPath,
-              showCheckbox: showCheckbox,
-              alwaysShowMobileCheckbox: !isDesktop,
-              contextHint: fileManager.contextHint,
-              onTap: () {
-                _fabKey.currentState?.hide();
-                _fabKey.currentState?.scheduleShow();
-                if (showCheckbox) {
-                  fileManager.toggleSelection(file.path);
-                } else if (file.isFolder) {
-                  _enterFolderFromCurrentContext(fileManager, file);
-                } else {
-                  _openFile(context, file);
-                }
-              },
-              onSelect: () => fileManager.toggleSelection(file.path),
-              onDownload: () => _downloadFile(context, fileManager, file),
-              onOpenInBrowser: !file.isFolder ? () => _openInBrowser(context, file) : null,
-              onOpenInCloudreveApp: !file.isFolder ? () => _openInCloudreveApp(context, file) : null,
-              onRename: () => FileOperationDialogs.showRenameDialog(context, fileManager, file),
-              onMove: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, false),
-              onCopy: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, true),
-              onShare: () => FileOperationDialogs.showShareDialog(context, file),
-              onDelete: () => FileOperationDialogs.showDeleteSingleConfirmation(context, fileManager, file),
-              onInfo: () => _showFileInfo(file),
-              onCompress: () => FileOperationDialogs.showCompressDialog(context, fileManager, [file]),
-              onExtract: !file.isFolder && FileUtils.isArchiveFile(file.name)
-                  ? () => FileOperationDialogs.showExtractDialog(context, fileManager, file)
-                  : null,
-              onDropFiles: file.isFolder
-                  ? (files) => _handleDroppedFilesToFolder(file, files)
-                  : null,
-            );
-          },
-        ),
+              return FileGridItem(
+                key: ValueKey('file_grid_${file.id}'),
+                file: file,
+                isSelected: isSelected,
+                isHighlighted: file.path == fileManager.highlightPath,
+                showCheckbox: showCheckbox,
+                alwaysShowMobileCheckbox: !isDesktop,
+                contextHint: fileManager.contextHint,
+                onTap: () {
+                  _fabKey.currentState?.hide();
+                  _fabKey.currentState?.scheduleShow();
+                  if (showCheckbox) {
+                    fileManager.toggleSelection(file.path);
+                  } else if (file.isFolder) {
+                    _enterFolderFromCurrentContext(fileManager, file);
+                  } else {
+                    _openFile(context, file);
+                  }
+                },
+                onSelect: () => fileManager.toggleSelection(file.path),
+                onDownload: () => _downloadFile(context, fileManager, file),
+                onOpenInBrowser: !file.isFolder ? () => _openInBrowser(context, file) : null,
+                onOpenInCloudreveApp: !file.isFolder ? () => _openInCloudreveApp(context, file) : null,
+                onRename: () => FileOperationDialogs.showRenameDialog(context, fileManager, file),
+                onMove: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, false),
+                onCopy: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, true),
+                onShare: () => FileOperationDialogs.showShareDialog(context, file),
+                onDelete: () => FileOperationDialogs.showDeleteSingleConfirmation(context, fileManager, file),
+                onInfo: () => _showFileInfo(file),
+                onCompress: () => FileOperationDialogs.showCompressDialog(context, fileManager, [file]),
+                onExtract: !file.isFolder && FileUtils.isArchiveFile(file.name)
+                    ? () => FileOperationDialogs.showExtractDialog(context, fileManager, file)
+                    : null,
+                onDropFiles: file.isFolder
+                    ? (files) => _handleDroppedFilesToFolder(file, files)
+                    : null,
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1750,6 +1703,9 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
       child: Center(
         child: OutlinedButton.icon(
           onPressed: () => fileManager.loadMoreFiles(),
+          style: OutlinedButton.styleFrom(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          ),
           icon: const Icon(LucideIcons.chevronsDown, size: 16),
           label: const Text('加载更多'),
         ),
@@ -1775,6 +1731,9 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
         padding: const EdgeInsets.all(8),
         child: OutlinedButton.icon(
           onPressed: () => fileManager.loadMoreFiles(),
+          style: OutlinedButton.styleFrom(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          ),
           icon: const Icon(LucideIcons.chevronsDown, size: 16),
           label: const Text('加载更多'),
         ),
@@ -1787,9 +1746,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     final isDesktop = screenWidth >= 1000;
 
     if (!isDesktop) {
-      // 手机端的选择操作不再额外叠加一行底部栏。
-      // 进入选择态后，由 AppShell 直接把主底部导航栏替换为
-      // 下载 / 分享 / 删除 / 重命名 / 更多。
       return const SizedBox.shrink();
     }
 
@@ -1871,8 +1827,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     }
   }
 
-  // ---- Download handling ----
-
   Future<void> _downloadFile(
     BuildContext context,
     FileManagerProvider fileManager,
@@ -1909,7 +1863,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     }
   }
 
-  /// Download all currently selected files (desktop action bar).
   Future<void> _downloadSelectedFiles(FileManagerProvider fileManager) async {
     final selectedPaths = fileManager.selectedFiles;
     if (selectedPaths.isEmpty) return;
@@ -1957,7 +1910,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  /// 下载为压缩包（移动端 & 通用路径）
   Future<void> _downloadAsArchive(
     FileManagerProvider fileManager,
     List<FileModel> files, {
@@ -2005,7 +1957,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     }
   }
 
-  /// Desktop download target dialog.
   Future<void> _showDesktopDownloadDialog(
     FileManagerProvider fileManager,
     List<FileModel> files,
@@ -2059,7 +2010,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
                 vertical: 28,
               ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(20), // 统一弹窗圆角
               ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
@@ -2206,14 +2157,12 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           SizedBox(
-                            width: 150,
+                            width: 120,
                             height: 44,
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                backgroundColor: colorScheme.primary
-                                    .withValues(alpha: 0.08),
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(22),
+                                  borderRadius: BorderRadius.circular(20),
                                 ),
                               ),
                               onPressed: () => Navigator.of(
@@ -2221,18 +2170,18 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
                               ).pop(false),
                               child: const Text(
                                 '取消',
-                                style: TextStyle(fontSize: 16),
+                                style: TextStyle(fontSize: 15),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 18),
+                          const SizedBox(width: 12),
                           SizedBox(
-                            width: 150,
+                            width: 120,
                             height: 44,
                             child: FilledButton(
                               style: FilledButton.styleFrom(
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(22),
+                                  borderRadius: BorderRadius.circular(20),
                                 ),
                               ),
                               onPressed: () => Navigator.of(
@@ -2240,7 +2189,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
                               ).pop(true),
                               child: const Text(
                                 '下载',
-                                style: TextStyle(fontSize: 16),
+                                style: TextStyle(fontSize: 15),
                               ),
                             ),
                           ),
@@ -2364,7 +2313,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  /// Build the desktop AppBar content (called from [_DesktopAppBarWrapper]).
   // ignore: unused_element
   Widget _buildDesktopTopBar(BuildContext context, FileManagerProvider fileManager) {
     final theme = Theme.of(context);
@@ -2411,18 +2359,26 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
   }
 
   Future<void> _showCreateTextFileDialog(BuildContext context, FileManagerProvider fileManager) async {
+    final theme = Theme.of(context);
     final controller = TextEditingController(text: '新建文件.txt');
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('新建文件'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: '文件名',
-            prefixIcon: Icon(Icons.note_add_outlined),
+            prefixIcon: const Icon(Icons.note_add_outlined),
+            filled: true,
+            fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
           ),
           onSubmitted: (_) => Navigator.of(dialogContext).pop(true),
         ),
@@ -2433,6 +2389,9 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('创建'),
           ),
         ],
@@ -2473,8 +2432,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     }
   }
 
-  /// 创建文件遇到 40004 ObjectExisted 时的处理：
-  /// 拉取已存在的文件信息，询问用户是否直接打开编辑器。
   Future<void> _handleExistedOnCreate(
     BuildContext context,
     String uri,
@@ -2493,6 +2450,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     final shouldOpen = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('文件已存在'),
         content: Text('"$name" 已存在，是否直接打开编辑器编辑该文件？'),
         actions: [
@@ -2502,6 +2460,9 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('打开编辑器'),
           ),
         ],
@@ -2515,7 +2476,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  /// 创建成功后弹"立即打开编辑器"对话框，确认则跳转。
   Future<void> _promptOpenEditor(
     BuildContext context,
     FileModel file, {
@@ -2524,6 +2484,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     final openEditor = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('打开编辑器？'),
         content: Text('是否立即打开编辑器编写 "${file.name}"？'),
         actions: [
@@ -2533,6 +2494,9 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('打开编辑器'),
           ),
         ],
@@ -2566,8 +2530,6 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 }
-
-
 
 class _RollingSelectionCount extends StatefulWidget {
   final int value;
