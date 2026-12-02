@@ -1278,15 +1278,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       customBorder: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Tooltip(
-        message: label,
-        preferBelow: false,
-        preferRight: true, // 修复：靠右侧弹出，防止盖住侧边栏
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-          child: Icon(icon, size: 22, color: theme.hintColor),
-        ),
-      ),
+      
     );
   }
 
