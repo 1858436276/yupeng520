@@ -44,7 +44,6 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
     try {
       final config = await StoreService.instance.getStoreConfig();
       if (!mounted) return;
-      // 确保用户设置（含积分）已加载，购买确认时能显示当前积分
       final settingsProvider = context.read<UserSettingProvider>();
       if (settingsProvider.settings == null) {
         await settingsProvider.loadSettings();
@@ -64,85 +63,150 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final config = _config;
 
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('商店'),
+        title: const Text('商店', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: '刷新',
             onPressed: _loadStore,
           ),
+          const SizedBox(width: 8),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(
-              icon: Icon(LucideIcons.hardDrive, size: 18),
-              text: '存储扩容',
-            ),
-            Tab(
-              icon: Icon(LucideIcons.crown, size: 18),
-              text: '会员组',
-            ),
-            Tab(
-              icon: Icon(LucideIcons.moreHorizontal, size: 18),
-              text: '更多',
-            ),
-          ],
-        ),
       ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 180),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        child: _isLoading
-          ? const Center(
-              key: ValueKey('store_loading'),
-              child: CircularProgressIndicator(),
-            )
-          : _error != null
-              ? _buildError()
-              : config == null
-                  ? const Center(child: Text('商店配置为空'))
-                  : TabBarView(
-                      key: const ValueKey('store_content'),
-                      controller: _tabController,
+      body: Column(
+        children: [
+          // 胶囊式 TabBar 容器
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Container(
+              height: 44,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: TabBar(
+                controller: _tabController,
+                dividerColor: Colors.transparent,
+                indicatorSize: TabBarIndicatorSize.tab,
+                indicator: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                    width: 1,
+                  ),
+                ),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+                splashBorderRadius: BorderRadius.circular(22),
+                labelColor: theme.colorScheme.primary,
+                unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
+                labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13),
+                tabs: const [
+                  Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        _buildStorageProducts(config),
-                        _buildGroupProducts(config),
-                        _buildMore(config),
+                        Icon(LucideIcons.hardDrive, size: 16),
+                        SizedBox(width: 6),
+                        Text('存储扩容'),
                       ],
                     ),
+                  ),
+                  Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.crown, size: 16),
+                        SizedBox(width: 6),
+                        Text('会员组'),
+                      ],
+                    ),
+                  ),
+                  Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.moreHorizontal, size: 16),
+                        SizedBox(width: 6),
+                        Text('更多'),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: _isLoading
+                  ? const Center(
+                      key: ValueKey('store_loading'),
+                      child: CircularProgressIndicator(),
+                    )
+                  : _error != null
+                      ? _buildError()
+                      : config == null
+                          ? const Center(child: Text('商店配置为空'))
+                          : TabBarView(
+                              key: const ValueKey('store_content'),
+                              controller: _tabController,
+                              children: [
+                                _buildStorageProducts(config),
+                                _buildGroupProducts(config),
+                                _buildMore(config),
+                              ],
+                            ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildError() {
+    final theme = Theme.of(context);
     return RefreshIndicator(
       onRefresh: _loadStore,
       child: ListView(
         cacheExtent: 600,
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.only(
+          left: 24,
+          right: 24,
+          top: 120,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
-          const SizedBox(height: 120),
           Icon(
             Icons.error_outline,
-            color: Theme.of(context).colorScheme.error,
+            color: theme.colorScheme.error,
             size: 56,
           ),
           const SizedBox(height: 16),
           Text(
             _error!,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Theme.of(context).hintColor),
+            style: TextStyle(color: theme.hintColor),
           ),
           const SizedBox(height: 16),
           Center(
             child: FilledButton.icon(
               onPressed: _loadStore,
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               icon: const Icon(Icons.refresh),
               label: const Text('重试'),
             ),
@@ -153,21 +217,28 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
   }
 
   Widget _buildStorageProducts(StoreConfig config) {
+    final theme = Theme.of(context);
     final products = config.storageProducts;
 
     return RefreshIndicator(
       onRefresh: _loadStore,
       child: ListView(
         cacheExtent: 800,
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 8,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
           _buildStoreHeader(config),
           const SizedBox(height: 20),
           Text(
             '商品',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurface,
+            ),
           ),
           const SizedBox(height: 12),
           if (products.isEmpty)
@@ -190,21 +261,28 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
   }
 
   Widget _buildGroupProducts(StoreConfig config) {
+    final theme = Theme.of(context);
     final products = config.groupProducts;
 
     return RefreshIndicator(
       onRefresh: _loadStore,
       child: ListView(
         cacheExtent: 800,
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 8,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
           _buildGroupHeader(config),
           const SizedBox(height: 20),
           Text(
             '会员组商品',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurface,
+            ),
           ),
           const SizedBox(height: 12),
           if (products.isEmpty)
@@ -230,6 +308,12 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
     final theme = Theme.of(context);
 
     return Card(
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
@@ -238,7 +322,7 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(
@@ -277,6 +361,12 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
     final theme = Theme.of(context);
 
     return Card(
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
@@ -285,7 +375,7 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(
@@ -323,18 +413,32 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
   }
 
   Widget _buildMore(StoreConfig config) {
+    final theme = Theme.of(context);
     final providers = config.payment.providers;
+
+    final cardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+    );
 
     return RefreshIndicator(
       onRefresh: _loadStore,
       child: ListView(
         cacheExtent: 800,
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 8,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
           Card(
+            elevation: 0,
+            color: theme.colorScheme.surface,
+            shape: cardShape,
             child: ListTile(
-              leading: const Icon(LucideIcons.coins),
-              title: const Text('积分系统'),
+              leading: Icon(LucideIcons.coins, color: theme.colorScheme.primary),
+              title: const Text('积分系统', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
                 config.pointEnabled
                     ? '已启用 · 分享获得 ${config.sharePointGainRate}% · 积分价格 ${config.pointPrice}'
@@ -344,9 +448,12 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
           ),
           const SizedBox(height: 10),
           Card(
+            elevation: 0,
+            color: theme.colorScheme.surface,
+            shape: cardShape,
             child: ListTile(
-              leading: const Icon(LucideIcons.creditCard),
-              title: const Text('支付方式'),
+              leading: Icon(LucideIcons.creditCard, color: theme.colorScheme.primary),
+              title: const Text('支付方式', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: providers.isEmpty
                   ? const Text('当前站点未配置第三方支付，可能仅支持免费商品或积分购买')
                   : Text(providers.map((e) => e.name).join('、')),
@@ -354,9 +461,12 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
           ),
           const SizedBox(height: 10),
           Card(
+            elevation: 0,
+            color: theme.colorScheme.surface,
+            shape: cardShape,
             child: ListTile(
-              leading: const Icon(LucideIcons.ticket),
-              title: const Text('兑换码'),
+              leading: Icon(LucideIcons.ticket, color: theme.colorScheme.primary),
+              title: const Text('兑换码', style: TextStyle(fontWeight: FontWeight.w600)),
               subtitle: const Text('后续可接入小白云盘兑换码接口'),
               onTap: () => ToastHelper.info('兑换码功能稍后接入'),
             ),
@@ -385,7 +495,6 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
     return null;
   }
 
-  /// 当前积分余额展示；积分不足时给出提示。
   Widget _buildPointsBalance(BuildContext ctx, int credit, int? pointsNeeded) {
     final theme = Theme.of(ctx);
     final insufficient = pointsNeeded != null && credit < pointsNeeded;
@@ -426,6 +535,10 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
       showDragHandle: true,
       useSafeArea: true,
       isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
@@ -435,7 +548,7 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
             return SafeArea(
               child: SingleChildScrollView(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -446,14 +559,14 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                               fontWeight: FontWeight.w800,
                             ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 16),
                       _PurchaseSummary(product: product, payment: config.payment),
                       if (config.pointEnabled) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
                         _buildPointsBalance(ctx, credit, product.points),
                       ],
                       if (providers.isNotEmpty) ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 20),
                         Text(
                           '支付方式',
                           style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
@@ -470,8 +583,9 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                             mainAxisSize: MainAxisSize.min,
                             children: providers.map(
                               (provider) => RadioListTile<StorePaymentProvider>(
+                                contentPadding: EdgeInsets.zero,
                                 value: provider,
-                                title: Text(provider.name),
+                                title: Text(provider.name, style: const TextStyle(fontWeight: FontWeight.w500)),
                                 subtitle: Text(provider.type == 'points'
                                     ? '使用站内积分购买'
                                     : provider.type),
@@ -490,12 +604,16 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                               ),
                         ),
                       ],
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 24),
                       Row(
                         children: [
                           Expanded(
                             child: OutlinedButton(
                               onPressed: () => Navigator.of(ctx).pop(false),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
                               child: const Text('取消'),
                             ),
                           ),
@@ -514,14 +632,16 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                                 }
                                 Navigator.of(ctx).pop(true);
                               },
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
                               child: Text(product.price == 0 ? '领取' : '购买'),
                             ),
                           ),
                         ],
                       ),
-                      // ✅ 新增底部间距，避开导航栏
-                      SizedBox(height: MediaQuery.of(ctx).padding.bottom + 8),
-                      ],
+                    ],
                   ),
                 ),
               ),
@@ -590,6 +710,10 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
       showDragHandle: true,
       useSafeArea: true,
       isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
@@ -599,7 +723,7 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
             return SafeArea(
               child: SingleChildScrollView(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -610,14 +734,14 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                               fontWeight: FontWeight.w800,
                             ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 16),
                       _GroupPurchaseSummary(product: product, payment: config.payment),
                       if (config.pointEnabled) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 16),
                         _buildPointsBalance(ctx, credit, product.points),
                       ],
                       if (providers.isNotEmpty) ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 20),
                         Text(
                           '支付方式',
                           style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
@@ -634,8 +758,9 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                             mainAxisSize: MainAxisSize.min,
                             children: providers.map(
                               (provider) => RadioListTile<StorePaymentProvider>(
+                                contentPadding: EdgeInsets.zero,
                                 value: provider,
-                                title: Text(provider.name),
+                                title: Text(provider.name, style: const TextStyle(fontWeight: FontWeight.w500)),
                                 subtitle: Text(provider.type == 'points'
                                     ? '使用站内积分购买'
                                     : provider.type),
@@ -654,12 +779,16 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                               ),
                         ),
                       ],
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 24),
                       Row(
                         children: [
                           Expanded(
                             child: OutlinedButton(
                               onPressed: () => Navigator.of(ctx).pop(false),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
                               child: const Text('取消'),
                             ),
                           ),
@@ -678,14 +807,16 @@ class _StorePageState extends State<StorePage> with SingleTickerProviderStateMix
                                 }
                                 Navigator.of(ctx).pop(true);
                               },
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
                               child: Text(product.price == 0 ? '领取' : '购买'),
                             ),
                           ),
                         ],
                       ),
-                      // ✅ 新增底部间距，避开导航栏
-                      SizedBox(height: MediaQuery.of(ctx).padding.bottom + 8),
-                      ],
+                    ],
                   ),
                 ),
               ),
@@ -767,8 +898,14 @@ class _GroupProductCard extends StatelessWidget {
     final points = product.points;
 
     return Card(
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(18),
@@ -885,8 +1022,14 @@ class _StorageProductCard extends StatelessWidget {
     final points = product.points;
 
     return Card(
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(18),
@@ -1004,18 +1147,22 @@ class _PurchaseSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      elevation: 0,
       margin: EdgeInsets.zero,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            const Icon(LucideIcons.hardDrive),
+            Icon(LucideIcons.hardDrive, color: theme.colorScheme.primary),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 '${product.name} · ${_formatBytes(product.size)} · ${_formatDuration(product.time)}',
+                style: const TextStyle(fontWeight: FontWeight.w500),
               ),
             ),
             Text(
@@ -1062,18 +1209,22 @@ class _GroupPurchaseSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      elevation: 0,
       margin: EdgeInsets.zero,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            const Icon(LucideIcons.crown),
+            Icon(LucideIcons.crown, color: theme.colorScheme.primary),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 '${product.name} · ${_formatDuration(product.time)}',
+                style: const TextStyle(fontWeight: FontWeight.w500),
               ),
             ),
             Text(
@@ -1106,29 +1257,46 @@ class _EmptyGroupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(32),
         child: Column(
           children: [
-            Icon(
-              LucideIcons.crown,
-              size: 46,
-              color: Theme.of(context).hintColor,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                LucideIcons.crown,
+                size: 40,
+                color: theme.colorScheme.outline,
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             Text(
               '暂无会员组商品',
-              style: Theme.of(context).textTheme.titleMedium,
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Text(
               '请在小白云盘后台配置会员组商品',
-              style: TextStyle(color: Theme.of(context).hintColor),
+              style: TextStyle(color: theme.hintColor),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: onRefresh,
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               icon: const Icon(Icons.refresh),
               label: const Text('刷新'),
             ),
@@ -1146,29 +1314,46 @@ class _EmptyStoreCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(32),
         child: Column(
           children: [
-            Icon(
-              LucideIcons.shoppingBag,
-              size: 46,
-              color: Theme.of(context).hintColor,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                LucideIcons.shoppingBag,
+                size: 40,
+                color: theme.colorScheme.outline,
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             Text(
               '暂无商品',
-              style: Theme.of(context).textTheme.titleMedium,
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Text(
               '请在小白云盘后台配置存储扩容商品',
-              style: TextStyle(color: Theme.of(context).hintColor),
+              style: TextStyle(color: theme.hintColor),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: onRefresh,
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               icon: const Icon(Icons.refresh),
               label: const Text('刷新'),
             ),
