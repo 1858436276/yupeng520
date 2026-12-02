@@ -137,9 +137,9 @@ class SpeedDialFabState extends State<SpeedDialFab> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4, right: 4),
               child: AnimatedScale(
-                scale: _isFabExpanded ? 1.0 : 1.08,
+                scale: _isFabExpanded ? 1.0 : 1.05,
                 duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOut,
+                curve: Curves.easeOutCubic,
                 child: _buildFabButton(
                   isDark: isDark,
                   colorScheme: colorScheme,
@@ -147,11 +147,11 @@ class SpeedDialFabState extends State<SpeedDialFab> {
                   child: AnimatedRotation(
                     turns: _isFabExpanded ? 0.125 : 0,
                     duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeInOut,
+                    curve: Curves.easeOutCubic,
                     child: Icon(
                       LucideIcons.plus,
                       color: colorScheme.primary,
-                      size: 22,
+                      size: 24,
                     ),
                   ),
                 ),
@@ -186,35 +186,27 @@ class SpeedDialFabState extends State<SpeedDialFab> {
           duration: const Duration(milliseconds: 250) + staggerDelay,
           curve: Curves.easeOutCubic,
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 14, right: 4),
+            padding: const EdgeInsets.only(bottom: 12, right: 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.12)
-                            : Colors.white.withValues(alpha: 0.75),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.1)
-                              : Colors.white.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: isDark ? Colors.white : Colors.grey.shade800,
-                        ),
-                      ),
+                // 替代原本的毛玻璃，使用干净的背景色 + 极细描边
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                      width: 1,
+                    ),
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: colorScheme.onSurface,
                     ),
                   ),
                 ),
@@ -242,21 +234,23 @@ class SpeedDialFabState extends State<SpeedDialFab> {
     required VoidCallback onTap,
     required Widget child,
   }) {
-    const size = 44.0;
-    const radius = 22.0;
+    const size = 48.0;
+    const radius = 24.0;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Container(
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: colorScheme.primary.withValues(alpha: isDark ? 0.2 : 0.12),
+            // 使用 surface 材质带一点透明度，配合 blur 达到悬浮感
+            color: colorScheme.surface.withValues(alpha: isDark ? 0.85 : 0.9),
             borderRadius: BorderRadius.circular(radius),
             border: Border.all(
-              color: colorScheme.primary.withValues(alpha: isDark ? 0.25 : 0.2),
+              color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+              width: 1,
             ),
           ),
           child: Material(
