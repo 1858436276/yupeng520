@@ -30,6 +30,7 @@ class _RecycleBinPageState extends State<RecycleBinPage>
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return PopScope(
       canPop: !_hasSelection,
       onPopInvokedWithResult: (didPop, result) async {
@@ -40,6 +41,7 @@ class _RecycleBinPageState extends State<RecycleBinPage>
         }
       },
       child: Scaffold(
+        backgroundColor: theme.colorScheme.surface,
         appBar: _buildAppBar(context),
         body: _buildBody(context),
         bottomNavigationBar: _buildBottomBar(context),
@@ -48,6 +50,8 @@ class _RecycleBinPageState extends State<RecycleBinPage>
   }
 
   PreferredSizeWidget _buildAppBar(BuildContext context) {
+    final theme = Theme.of(context);
+
     if (_hasSelection) {
       return AppBar(
         leading: IconButton(
@@ -55,7 +59,10 @@ class _RecycleBinPageState extends State<RecycleBinPage>
           tooltip: '取消选择',
           onPressed: _clearSelection,
         ),
-        title: Text('已选中 ${_selectedFiles.length} 个文件'),
+        title: Text('已选中 ${_selectedFiles.length} 个文件', style: const TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           TextButton(
             onPressed: _toggleSelectAll,
@@ -66,7 +73,10 @@ class _RecycleBinPageState extends State<RecycleBinPage>
     }
 
     return AppBar(
-      title: const Text('回收站'),
+      title: const Text('回收站', style: TextStyle(fontWeight: FontWeight.w600)),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
       actions: [
         IconButton(
           icon: const Icon(Icons.select_all),
@@ -88,6 +98,7 @@ class _RecycleBinPageState extends State<RecycleBinPage>
           },
           tooltip: _viewType == FileViewType.list ? '网格视图' : '列表视图',
         ),
+        const SizedBox(width: 8),
       ],
     );
   }
@@ -99,32 +110,49 @@ class _RecycleBinPageState extends State<RecycleBinPage>
 
     return RefreshIndicator(
       onRefresh: _refreshFiles,
+      color: Theme.of(context).colorScheme.primary,
       child: _buildContent(context),
     );
   }
 
   Widget _buildContent(BuildContext context) {
+    final theme = Theme.of(context);
+
     if (_errorMessage != null) {
       return CustomScrollView(
         slivers: [
           SliverFillRemaining(
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.error_outline, size: 64, color: Colors.red),
-                  const SizedBox(height: 16),
-                  Text(
-                    _errorMessage!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _loadFiles,
-                    child: const Text('重试'),
-                  ),
-                ],
+            child: Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.error.withValues(alpha: 0.1),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.error_outline, size: 56, color: theme.colorScheme.error),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      _errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: theme.hintColor),
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: _loadFiles,
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+                      ),
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -136,22 +164,32 @@ class _RecycleBinPageState extends State<RecycleBinPage>
       return CustomScrollView(
         slivers: [
           SliverFillRemaining(
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.restore_outlined, size: 64, color: Colors.grey.shade400),
-                  const SizedBox(height: 16),
-                  Text(
-                    '回收站为空',
-                    style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '删除的文件会出现在这里',
-                    style: TextStyle(color: Colors.grey.shade500),
-                  ),
-                ],
+            child: Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 24),
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.restore_outlined, size: 56, color: theme.colorScheme.outline),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      '回收站为空',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '删除的文件会出现在这里',
+                      style: TextStyle(color: theme.hintColor),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -172,6 +210,10 @@ class _RecycleBinPageState extends State<RecycleBinPage>
     final showCheckbox = _hasSelection;
 
     return ListView.builder(
+      // 避让底部安全区
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       itemCount: _files.length,
       itemBuilder: (context, index) {
         final file = _files[index];
@@ -203,8 +245,8 @@ class _RecycleBinPageState extends State<RecycleBinPage>
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isDesktop = screenWidth >= 1000;
     final showCheckbox = _hasSelection;
-    final padding = 16.0;
-    final spacing = 16.0;
+    const padding = 16.0;
+    const spacing = 16.0;
     final availableWidth = screenWidth - padding * 2;
 
     int crossAxisCount;
@@ -222,7 +264,13 @@ class _RecycleBinPageState extends State<RecycleBinPage>
     final childAspectRatio = itemWidth / 140;
 
     return GridView.builder(
-      padding: const EdgeInsets.all(8),
+      // 避让底部安全区
+      padding: EdgeInsets.only(
+        left: 8,
+        right: 8,
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom + 24,
+      ),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
         mainAxisSpacing: spacing / 2,
@@ -256,7 +304,8 @@ class _RecycleBinPageState extends State<RecycleBinPage>
 
   Widget _buildBottomBar(BuildContext context) {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 260),
@@ -282,16 +331,11 @@ class _RecycleBinPageState extends State<RecycleBinPage>
                 color: colorScheme.surface,
                 border: Border(
                   top: BorderSide(
-                    color: Theme.of(context).dividerColor.withValues(alpha: 0.22),
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.5), // 极细描边取代阴影
+                    width: 1,
                   ),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 18,
-                    offset: const Offset(0, -4),
-                  ),
-                ],
+                // 移除了 BoxShadow 阴影
               ),
               child: Row(
                 children: [
@@ -382,7 +426,8 @@ class _RecycleBinPageState extends State<RecycleBinPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('恢复文件'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('恢复文件', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text('确定要恢复 "${file.name}" 吗？'),
         actions: [
           TextButton(
@@ -391,6 +436,9 @@ class _RecycleBinPageState extends State<RecycleBinPage>
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('恢复'),
           ),
         ],
@@ -407,7 +455,8 @@ class _RecycleBinPageState extends State<RecycleBinPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('恢复文件'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('恢复文件', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text('确定要恢复选中的 ${_selectedFiles.length} 个文件吗？'),
         actions: [
           TextButton(
@@ -416,6 +465,9 @@ class _RecycleBinPageState extends State<RecycleBinPage>
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('恢复'),
           ),
         ],
@@ -446,10 +498,12 @@ class _RecycleBinPageState extends State<RecycleBinPage>
   }
 
   Future<void> _deleteFile(BuildContext context, FileModel file) async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('彻底删除'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('彻底删除', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text(
           '确定要彻底删除 "${file.name}" 吗？\n此操作不可撤销！',
         ),
@@ -460,7 +514,11 @@ class _RecycleBinPageState extends State<RecycleBinPage>
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('彻底删除'),
           ),
         ],
@@ -474,10 +532,12 @@ class _RecycleBinPageState extends State<RecycleBinPage>
   }
 
   Future<void> _deleteSelected() async {
+    final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('彻底删除'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('彻底删除', style: TextStyle(fontWeight: FontWeight.w600)),
         content: Text(
           '确定要彻底删除选中的 ${_selectedFiles.length} 个文件吗？\n此操作不可撤销！',
         ),
@@ -488,7 +548,11 @@ class _RecycleBinPageState extends State<RecycleBinPage>
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('彻底删除'),
           ),
         ],
@@ -522,7 +586,6 @@ class _RecycleBinPageState extends State<RecycleBinPage>
     }
   }
 }
-
 
 class _TrashActionItem extends StatelessWidget {
   final IconData icon;
