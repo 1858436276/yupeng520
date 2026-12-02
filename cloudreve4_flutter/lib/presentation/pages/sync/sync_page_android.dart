@@ -37,14 +37,19 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
     final theme = Theme.of(context);
 
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('文件同步'),
+        title: const Text('文件同步', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => _navigateToSettings(),
             tooltip: '同步设置',
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: RefreshIndicator(
@@ -70,7 +75,7 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
             else ...[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                   child: SyncStatsCard(
                     uploaded: sync.cumUploaded,
                     downloaded: sync.cumDownloaded,
@@ -142,11 +147,14 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
               onPressed: _ensureRequiredWizard,
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               icon: const Icon(Icons.playlist_add_check),
               label: const Text('打开同步向导'),
             ),
@@ -238,12 +246,14 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
           ],
         ),
         borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+        ),
       ),
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 顶部：状态文字居中
           Center(
             child: Text(
               statusText,
@@ -254,11 +264,9 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
             ),
           ),
           const SizedBox(height: 16),
-          // 中间：左侧旋转圆 + 右侧统计
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // 左侧：旋转圆形指示器
               SizedBox(
                 width: 96,
                 height: 96,
@@ -296,7 +304,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
                           ),
                         ),
                       ),
-                    // 中心文字
                     Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -329,7 +336,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
                 ),
               ),
               const SizedBox(width: 24),
-              // 右侧：统计行
               IntrinsicWidth(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -383,13 +389,15 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
             ),
           ],
           const SizedBox(height: 16),
-          // 操作按钮
           Row(
             children: [
               if (!sync.isActive && !sync.isPaused)
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () => _startSyncFromHeader(sync),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     icon: const Icon(Icons.play_arrow, size: 18),
                     label: const Text('开始同步'),
                   ),
@@ -398,6 +406,9 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => sync.pause(),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     icon: const Icon(Icons.pause, size: 18),
                     label: const Text('暂停'),
                   ),
@@ -406,6 +417,9 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () => sync.resume(),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     icon: const Icon(Icons.play_arrow, size: 18),
                     label: const Text('恢复'),
                   ),
@@ -415,11 +429,12 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => _stopSync(sync),
-                    icon: const Icon(Icons.stop, size: 18),
-                    label: const Text('停止'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: theme.colorScheme.error,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                     ),
+                    icon: const Icon(Icons.stop, size: 18),
+                    label: const Text('停止'),
                   ),
                 ),
               ],
@@ -457,7 +472,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
   }
 
   Widget _buildTaskList(SyncProvider sync, ThemeData theme) {
-    // 活跃任务 + 已完成任务
     final activeTasks = sync.activeTasks;
     final completedTasks = sync.recentTasks
         .where(
@@ -477,7 +491,7 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.cloud_off, size: 48, color: theme.hintColor),
+              Icon(Icons.cloud_off, size: 48, color: theme.colorScheme.outline),
               const SizedBox(height: 12),
               Text('暂无同步任务', style: TextStyle(color: theme.hintColor)),
             ],
@@ -520,13 +534,10 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
       ),
       child: Column(
         children: [
@@ -537,7 +548,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  // 状态图标
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
@@ -557,7 +567,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
                     ),
                   ),
                   const SizedBox(width: 14),
-                  // 任务信息
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -591,7 +600,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        // 进度条
                         ClipRRect(
                           borderRadius: BorderRadius.circular(4),
                           child: LinearProgressIndicator(
@@ -716,10 +724,9 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
     };
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(
         children: [
-          // 操作类型图标
           Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
@@ -744,7 +751,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
             ),
           ),
           const SizedBox(width: 10),
-          // 文件名 + 状态
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -771,7 +777,6 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
             ),
           ),
           const SizedBox(width: 8),
-          // 状态标签
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
@@ -835,6 +840,7 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('停止同步'),
         content: const Text('确定要停止文件同步吗？'),
         actions: [
@@ -846,6 +852,8 @@ class _SyncPageAndroidState extends State<SyncPageAndroid> {
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('停止'),
           ),

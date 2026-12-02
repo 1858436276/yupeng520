@@ -20,9 +20,7 @@ class SyncPage extends StatefulWidget {
 }
 
 class _SyncPageState extends State<SyncPage> {
-  // 展开的任务 ID
   final Set<String> _expandedTasks = {};
-  // 正在加载详情的任务 ID
   final Set<String> _loadingDetails = {};
 
   bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
@@ -45,14 +43,19 @@ class _SyncPageState extends State<SyncPage> {
     }
 
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('文件同步'),
+        title: const Text('文件同步', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => _navigateToSettings(),
             tooltip: '同步设置',
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: RefreshIndicator(
@@ -65,7 +68,7 @@ class _SyncPageState extends State<SyncPage> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final isWide = constraints.maxWidth >= 800;
@@ -86,7 +89,7 @@ class _SyncPageState extends State<SyncPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: _buildStatusHeaderCard(sync, theme)),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           Expanded(child: statsCard),
                         ],
                       );
@@ -94,7 +97,7 @@ class _SyncPageState extends State<SyncPage> {
                     return Column(
                       children: [
                         _buildStatusHeaderCard(sync, theme),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 12),
                         statsCard,
                       ],
                     );
@@ -118,26 +121,38 @@ class _SyncPageState extends State<SyncPage> {
     );
   }
 
-
-  // AI_DESKTOP_SYNC_WIZARD_GATE_WIDGET_V3
   Widget _buildDesktopWizardGate(SyncProvider sync, ThemeData theme) {
     final colorScheme = theme.colorScheme;
     return Scaffold(
+      backgroundColor: colorScheme.surface,
       appBar: AppBar(
-        title: const Text('文件同步'),
+        title: const Text('文件同步', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => _navigateToSettings(),
             tooltip: '同步设置',
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: Card(
+            elevation: 0,
             margin: const EdgeInsets.all(24),
+            color: colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                width: 1,
+              ),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(28),
               child: Column(
@@ -151,12 +166,12 @@ class _SyncPageState extends State<SyncPage> {
                         width: 52,
                         height: 52,
                         decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer,
+                          color: colorScheme.primaryContainer.withValues(alpha: 0.5),
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Icon(
                           LucideIcons.workflow,
-                          color: colorScheme.onPrimaryContainer,
+                          color: colorScheme.primary,
                           size: 28,
                         ),
                       ),
@@ -228,6 +243,9 @@ class _SyncPageState extends State<SyncPage> {
                       const Spacer(),
                       OutlinedButton(
                         onPressed: () => Navigator.maybePop(context),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        ),
                         child: const Text('稍后再说'),
                       ),
                       const SizedBox(width: 12),
@@ -243,6 +261,9 @@ class _SyncPageState extends State<SyncPage> {
                             await context.read<SyncProvider>().loadRecentTasks();
                           }
                         },
+                        style: FilledButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        ),
                         icon: const Icon(Icons.arrow_forward_rounded),
                         label: const Text('开始设置向导'),
                       ),
@@ -294,6 +315,9 @@ class _SyncPageState extends State<SyncPage> {
           ],
         ),
         borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+        ),
       ),
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
       child: Column(
@@ -421,6 +445,9 @@ class _SyncPageState extends State<SyncPage> {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () => _navigateToSettings(),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     icon: const Icon(Icons.play_arrow, size: 18),
                     label: const Text('开始同步'),
                   ),
@@ -429,6 +456,9 @@ class _SyncPageState extends State<SyncPage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => sync.pause(),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     icon: const Icon(Icons.pause, size: 18),
                     label: const Text('暂停'),
                   ),
@@ -437,6 +467,9 @@ class _SyncPageState extends State<SyncPage> {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () => sync.resume(),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
                     icon: const Icon(Icons.play_arrow, size: 18),
                     label: const Text('恢复'),
                   ),
@@ -446,11 +479,12 @@ class _SyncPageState extends State<SyncPage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => _stopSync(sync),
-                    icon: const Icon(Icons.stop, size: 18),
-                    label: const Text('停止'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: theme.colorScheme.error,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                     ),
+                    icon: const Icon(Icons.stop, size: 18),
+                    label: const Text('停止'),
                   ),
                 ),
               ],
@@ -524,7 +558,7 @@ class _SyncPageState extends State<SyncPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
               Icon(icon, size: 18, color: theme.colorScheme.primary),
@@ -541,7 +575,13 @@ class _SyncPageState extends State<SyncPage> {
         ),
         if (tasks.isEmpty)
           Card(
-            margin: const EdgeInsets.symmetric(horizontal: 5),
+            elevation: 0,
+            margin: const EdgeInsets.symmetric(horizontal: 16),
+            color: theme.colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Center(
@@ -559,13 +599,23 @@ class _SyncPageState extends State<SyncPage> {
     final isExpanded = _expandedTasks.contains(task.id);
 
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
       child: Column(
         children: [
           InkWell(
             onTap: () => _toggleTaskExpand(task.id),
+            borderRadius: BorderRadius.circular(16),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
                   GestureDetector(
@@ -662,9 +712,9 @@ class _SyncPageState extends State<SyncPage> {
 
     return Column(
       children: [
-        const Divider(height: 1, indent: 16, endIndent: 16),
+        Divider(height: 1, indent: 16, endIndent: 16, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3)),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: [
               SizedBox(width: 70, child: Text('操作', style: theme.textTheme.labelSmall?.copyWith(color: theme.hintColor))),
@@ -692,7 +742,7 @@ class _SyncPageState extends State<SyncPage> {
   Widget _buildTaskItemRow(SyncTaskItemModel item, ThemeData theme) {
     final timeStr = _formatTime(item.updatedAt);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Row(
         children: [
           SizedBox(
@@ -701,7 +751,7 @@ class _SyncPageState extends State<SyncPage> {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
                 color: _actionColor(item.actionType, theme).withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
                 item.actionLabel,
@@ -816,6 +866,7 @@ class _SyncPageState extends State<SyncPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('停止同步'),
         content: const Text('确定要停止文件同步吗？'),
         actions: [
@@ -827,6 +878,8 @@ class _SyncPageState extends State<SyncPage> {
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('停止'),
           ),
@@ -839,7 +892,6 @@ class _SyncPageState extends State<SyncPage> {
     }
   }
 }
-
 
 class _WizardGateChip extends StatelessWidget {
   final IconData icon;

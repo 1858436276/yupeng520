@@ -96,9 +96,16 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
   Widget build(BuildContext context) {
     final sync = context.watch<SyncProvider>();
     final auth = context.watch<AuthProvider>();
+    final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('文件同步')),
+      backgroundColor: theme.colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('文件同步', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: DesktopConstrained(
         child: ListView(
           children: [
@@ -131,7 +138,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       child: Text(
                         '同步运行中，无法切换模式。请先停止同步再修改。',
-                        style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+                        style: TextStyle(color: theme.colorScheme.error, fontSize: 12),
                       ),
                     ),
                   RadioGroup<String>(
@@ -153,7 +160,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                   decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
+                                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
@@ -161,7 +168,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
-                                      color: Theme.of(context).colorScheme.primary,
+                                      color: theme.colorScheme.primary,
                                     ),
                                   ),
                                 ),
@@ -230,7 +237,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       child: Text(
                         '同步运行中，无法切换模式。请先停止同步再修改。',
-                        style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+                        style: TextStyle(color: theme.colorScheme.error, fontSize: 12),
                       ),
                     ),
                   RadioGroup<String>(
@@ -340,6 +347,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                       width: double.infinity,
                       child: FilledButton.icon(
                         onPressed: () => _startSync(auth, sync),
+                        style: FilledButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        ),
                         icon: const Icon(Icons.play_arrow),
                         label: const Text('开始同步'),
                       ),
@@ -354,6 +364,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () => sync.pause(),
+                              style: OutlinedButton.styleFrom(
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
                               icon: const Icon(Icons.pause),
                               label: const Text('暂停'),
                             ),
@@ -362,6 +375,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                           Expanded(
                             child: FilledButton.icon(
                               onPressed: () => sync.resume(),
+                              style: FilledButton.styleFrom(
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
                               icon: const Icon(Icons.play_arrow),
                               label: const Text('恢复'),
                             ),
@@ -370,11 +386,12 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                         Expanded(
                           child: OutlinedButton.icon(
                             onPressed: () => _stopSync(sync),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: theme.colorScheme.error,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                            ),
                             icon: const Icon(Icons.stop),
                             label: const Text('停止'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Theme.of(context).colorScheme.error,
-                            ),
                           ),
                         ),
                       ],
@@ -387,6 +404,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         onPressed: () => sync.forceSync(),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        ),
                         icon: const Icon(Icons.refresh),
                         label: const Text('强制重新同步'),
                       ),
@@ -399,11 +419,12 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         onPressed: () => _resetSync(sync),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: theme.colorScheme.error,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        ),
                         icon: const Icon(Icons.delete_forever),
                         label: const Text('重置同步'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.error,
-                        ),
                       ),
                     ),
                   ),
@@ -558,10 +579,13 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     required String title,
     required String description,
   }) {
+    final theme = Theme.of(context);
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        backgroundColor: theme.colorScheme.surface,
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         content: Text(description),
         actions: [
           TextButton(
@@ -570,6 +594,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('确认切换'),
           ),
         ],
@@ -578,6 +605,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
   }
 
   Widget _buildSyncStatus(SyncProvider sync) {
+    final theme = Theme.of(context);
     return SettingsSection(
       title: '同步状态',
       children: [
@@ -586,11 +614,11 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
             _stateIcon(sync),
             color: _stateColor(sync),
           ),
-          title: Text(_stateLabel(sync)),
+          title: Text(_stateLabel(sync), style: const TextStyle(fontWeight: FontWeight.w600)),
           subtitle: sync.hasError && sync.errorMessage != null
               ? Text(
                   sync.errorMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  style: TextStyle(color: theme.colorScheme.error),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 )
@@ -599,8 +627,14 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
         if (sync.isActive || sync.isPaused) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: LinearProgressIndicator(
-              value: sync.totalFiles > 0 ? sync.progress : null,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: sync.totalFiles > 0 ? sync.progress : null,
+                minHeight: 6,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
+              ),
             ),
           ),
           Padding(
@@ -611,7 +645,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                   : sync.state == SyncState.continuous
                       ? '持续同步中'
                       : '正在同步...',
-              style: Theme.of(context).textTheme.bodySmall,
+              style: theme.textTheme.bodySmall,
             ),
           ),
           if (sync.currentFile != null)
@@ -619,13 +653,12 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
                 sync.currentFile!,
-                style: Theme.of(context).textTheme.bodySmall,
+                style: theme.textTheme.bodySmall,
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),
             ),
         ],
-        // 实时累积统计卡片
         if (sync.engineInitialized) ...[
           const Divider(indent: 16, endIndent: 16),
           Padding(
@@ -694,7 +727,6 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     };
   }
 
-
   Future<void> _pickLocalFolder() async {
     final result = await FilePicker.platform.getDirectoryPath(
       dialogTitle: '选择本地同步目录',
@@ -713,6 +745,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
           final shouldOpen = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               title: const Text('需要所有文件管理权限'),
               content: const Text('你选择了自定义同步目录，需要所有文件管理权限才能读写该目录。请开启后重新尝试。'),
               actions: [
@@ -722,6 +755,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  ),
                   child: const Text('去设置'),
                 ),
               ],
@@ -739,6 +775,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('选择远程同步目录'),
         content: SizedBox(
           width: 400,
@@ -826,6 +863,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     final result = await showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('最大并发任务数'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -833,9 +871,10 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
             TextField(
               controller: controller,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: '0 = 自动 (CPU核心数)',
-                border: OutlineInputBorder(),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                filled: true,
               ),
             ),
             const SizedBox(height: 8),
@@ -857,6 +896,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
               final val = int.tryParse(controller.text) ?? 0;
               Navigator.pop(ctx, val.clamp(0, 999));
             },
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('确定'),
           ),
         ],
@@ -916,6 +958,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
       finalValue = await showDialog<int>(
         context: context,
         builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Text('自定义水合缓存大小'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -923,9 +966,10 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
               TextField(
                 controller: controller,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: '单位 GB（1 ~ 100）',
-                  border: OutlineInputBorder(),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  filled: true,
                 ),
               ),
               const SizedBox(height: 8),
@@ -947,6 +991,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                 final val = int.tryParse(controller.text) ?? 2;
                 Navigator.pop(ctx, val.clamp(1, 100));
               },
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               child: const Text('确定'),
             ),
           ],
@@ -1032,6 +1079,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
           final shouldOpen = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               title: const Text('权限不足'),
               content: const Text('相册同步需要访问照片和视频的权限，请在系统设置中开启。'),
               actions: [
@@ -1041,6 +1089,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  ),
                   child: const Text('去设置'),
                 ),
               ],
@@ -1061,6 +1112,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
           final shouldOpen = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               title: const Text('权限不足'),
               content: const Text('下载照片到手机相册需要"所有文件管理权限"，请在系统设置中开启。'),
               actions: [
@@ -1070,6 +1122,9 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  ),
                   child: const Text('去设置'),
                 ),
               ],
@@ -1124,6 +1179,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('停止同步'),
         content: const Text('确定要停止文件同步吗？'),
         actions: [
@@ -1135,6 +1191,8 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('停止'),
           ),
@@ -1163,6 +1221,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('重置同步'),
         content: Text(description),
         actions: [
@@ -1174,6 +1233,8 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('重置'),
           ),
@@ -1208,7 +1269,6 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
       });
     }
   }
-
 
   String _logLevelLabel(String level) {
     return switch (level) {
@@ -1308,6 +1368,7 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('清空同步日志'),
         content: const Text('确定要清空同步引擎日志文件内容吗？此操作不可恢复。'),
         actions: [
@@ -1317,7 +1378,11 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('清空'),
           ),
         ],

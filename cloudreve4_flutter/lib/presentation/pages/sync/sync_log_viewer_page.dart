@@ -83,14 +83,19 @@ class _SyncLogViewerPageState extends State<SyncLogViewerPage> {
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: const Text('同步日志'),
+        title: const Text('同步日志', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadLog,
             tooltip: '刷新',
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: _isLoading
@@ -100,27 +105,44 @@ class _SyncLogViewerPageState extends State<SyncLogViewerPage> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.description_outlined,
-                          size: 48, color: theme.hintColor.withValues(alpha: 0.4)),
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.description_outlined,
+                            size: 48, color: theme.colorScheme.outline),
+                      ),
                       const SizedBox(height: 16),
                       Text('暂无同步日志', style: TextStyle(color: theme.hintColor)),
                     ],
                   ),
                 )
               : Container(
-                  color: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF5F5F5),
-                  child: Scrollbar(
-                    controller: _scrollController,
-                    child: SingleChildScrollView(
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF5F5F5),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Scrollbar(
                       controller: _scrollController,
-                      padding: const EdgeInsets.all(12),
-                      child: SelectableText(
-                        _logContent,
-                        style: TextStyle(
-                          fontFamily: 'SourceCodePro',
-                          fontSize: 13,
-                          height: 1.5,
-                          color: isDark ? Colors.grey[300] : Colors.grey[900],
+                      child: SingleChildScrollView(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.all(16),
+                        child: SelectableText(
+                          _logContent,
+                          style: TextStyle(
+                            fontFamily: 'SourceCodePro',
+                            fontSize: 13,
+                            height: 1.5,
+                            color: isDark ? Colors.grey[300] : Colors.grey[900],
+                          ),
                         ),
                       ),
                     ),

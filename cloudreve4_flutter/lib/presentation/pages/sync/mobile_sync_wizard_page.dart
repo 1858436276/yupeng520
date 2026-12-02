@@ -13,11 +13,6 @@ import '../../providers/sync_provider.dart';
 import '../../widgets/folder_picker.dart';
 import '../../widgets/toast_helper.dart';
 
-/// Mobile first-run sync setup wizard.
-///
-/// The flow mirrors the desktop setup concepts, but keeps Android-specific
-/// decisions explicit: album upload/download mode, DCIM/Camera local path,
-/// cloud album path, permission checks, and a final confirmation step.
 class MobileSyncWizardPage extends StatefulWidget {
   const MobileSyncWizardPage({super.key});
 
@@ -93,6 +88,7 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('选择云端相册目录'),
         content: SizedBox(
           width: 420,
@@ -132,7 +128,6 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
   }
 
   Future<bool> _ensurePermissions() async {
-    // 用户选择了自定义本地目录（非默认相册目录）时，需要所有文件管理权限。
     final isCustomDir = _defaultLocalRoot.isNotEmpty && _localRoot != _defaultLocalRoot;
     if (isCustomDir) {
       return _ensureAllFilesPermission();
@@ -164,17 +159,11 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
   }
 
   Future<bool> _ensureAlbumUploadPermission() async {
-    // Android 12 and below use READ_EXTERNAL_STORAGE for media access.
-    // Request it first so older devices show the real system permission dialog.
     final storageStatus = await Permission.storage.request();
     if (_isPermissionGranted(storageStatus)) {
       return true;
     }
 
-    // Android 13+ uses the split media permissions. Request them only after
-    // storage is not available/granted, otherwise Android 12 devices will log
-    // "No permissions found in manifest" for photos/videos and never show the
-    // expected prompt.
     final mediaStatuses = await [
       Permission.photos,
       Permission.videos,
@@ -199,14 +188,11 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
   }
 
   Future<bool> _ensureAlbumDownloadPermission() async {
-    // Try normal storage first. On Android 12 and below this is the expected
-    // runtime permission dialog, and it is enough for common DCIM/Camera writes.
     final storageStatus = await Permission.storage.request();
     if (_isPermissionGranted(storageStatus)) {
       return true;
     }
 
-    // If normal storage is not enough, fall back to all-files access.
     final manageStatus = await Permission.manageExternalStorage.request();
     if (_isPermissionGranted(manageStatus)) {
       return true;
@@ -232,6 +218,7 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
     final shouldOpen = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(title),
         content: Text(message),
         actions: [
@@ -241,6 +228,9 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
             child: const Text('去系统设置'),
           ),
         ],
@@ -306,8 +296,15 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('同步设置向导')),
+      backgroundColor: theme.colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('同步设置向导', style: TextStyle(fontWeight: FontWeight.w600)),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -338,17 +335,17 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
       title: '设置手机文件同步',
       subtitle: '按向导完成首次配置后，可以把手机相册和云端目录保持同步。未完成前将不能使用文件同步。',
       children: [
-        _InfoTile(
+        const _InfoTile(
           icon: Icons.photo_library_outlined,
           title: '相册上传',
           description: '把 DCIM/Camera 中的新照片和视频备份到云端。',
         ),
-        _InfoTile(
+        const _InfoTile(
           icon: Icons.cloud_download_outlined,
           title: '相册下载',
           description: '把云端相册目录下载回手机 Camera 目录。',
         ),
-        _InfoTile(
+        const _InfoTile(
           icon: Icons.shield_outlined,
           title: '权限说明',
           description: '最后点击“保存并开始同步”时会先弹出系统权限请求；只有用户拒绝后，才会显示权限说明。',
@@ -429,7 +426,7 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
         _SummaryRow(label: '云端目录', value: _remoteRoot),
         _SummaryRow(label: '并发传输', value: '$_maxConcurrent'),
         const SizedBox(height: 16),
-        _InfoTile(
+        const _InfoTile(
           icon: Icons.info_outline,
           title: '首次同步提示',
           description: '初始同步会建立本地和云端文件映射，耗时取决于文件数量和网络速度。',
@@ -439,13 +436,25 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
   }
 
   Widget _buildBottomBar() {
-    return Padding(
+    final theme = Theme.of(context);
+    return Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          ),
+        ),
+      ),
       child: Row(
         children: [
           if (_step > 0)
             OutlinedButton(
               onPressed: _isFinishing ? null : _back,
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               child: const Text('上一步'),
             )
           else
@@ -457,10 +466,19 @@ class _MobileSyncWizardPageState extends State<MobileSyncWizardPage> {
             ),
           const Spacer(),
           if (_step < _lastStep)
-            FilledButton(onPressed: _next, child: const Text('下一步'))
+            FilledButton(
+              onPressed: _next,
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
+              child: const Text('下一步'),
+            )
           else
             FilledButton.icon(
               onPressed: _isFinishing ? null : _finish,
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              ),
               icon: _isFinishing
                   ? const SizedBox(
                       width: 18,
@@ -570,10 +588,18 @@ class _InfoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
+        leading: Icon(icon, color: theme.colorScheme.primary),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(description),
       ),
     );
@@ -597,15 +623,27 @@ class _ModeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     return Card(
-      color: selected ? colorScheme.primaryContainer : null,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: selected ? colorScheme.primaryContainer.withValues(alpha: 0.4) : colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected 
+              ? colorScheme.primary.withValues(alpha: 0.5) 
+              : colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
       child: ListTile(
         onTap: onTap,
-        leading: Icon(icon),
-        title: Text(title),
+        leading: Icon(icon, color: selected ? colorScheme.primary : theme.hintColor),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(subtitle),
-        trailing: selected ? const Icon(Icons.check_circle) : null,
+        trailing: selected ? Icon(Icons.check_circle, color: colorScheme.primary) : null,
       ),
     );
   }
@@ -626,10 +664,18 @@ class _PathTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
+        leading: Icon(icon, color: theme.colorScheme.primary),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(path, maxLines: 2, overflow: TextOverflow.ellipsis),
         trailing: action,
       ),
@@ -667,4 +713,3 @@ class _SummaryRow extends StatelessWidget {
     );
   }
 }
-
