@@ -1,5 +1,4 @@
 import 'dart:io';
-
 import 'package:cloudreve4_flutter/presentation/providers/admin_provider.dart';
 import 'package:cloudreve4_flutter/presentation/providers/auth_provider.dart';
 import 'package:cloudreve4_flutter/presentation/providers/download_manager_provider.dart';
@@ -8,7 +7,6 @@ import 'package:cloudreve4_flutter/presentation/providers/navigation_provider.da
 import 'package:cloudreve4_flutter/presentation/providers/sync_provider.dart';
 import 'package:cloudreve4_flutter/presentation/providers/upload_manager_provider.dart';
 import 'package:cloudreve4_flutter/presentation/providers/user_setting_provider.dart';
-
 import 'package:cloudreve4_flutter/data/models/download_task_model.dart';
 import 'package:cloudreve4_flutter/data/models/file_model.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/file_operation_dialogs.dart';
@@ -27,7 +25,7 @@ import 'package:cloudreve4_flutter/presentation/widgets/app_update_dialog.dart';
 import 'package:cloudreve4_flutter/services/floating_upload_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'; // 新增：用于 SystemUiOverlayStyle
+import 'package:flutter/services.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import '../../../router/app_router.dart';
@@ -37,16 +35,13 @@ import '../sync/sync_page.dart';
 import '../tasks/tasks_page.dart';
 import '../store/store_page.dart';
 import '../profile/profile_page.dart';
-
 import 'package:cloudreve4_flutter/mkw_packager/generated/update_config.dart' as mkw_update;
 
 /// 桌面端侧边栏入场动画：从左侧滑入 + 淡入
 class _DesktopSidebarIntro extends StatefulWidget {
   final Widget child;
   final bool skipAnimation;
-
   const _DesktopSidebarIntro({required this.child, this.skipAnimation = false});
-
   @override
   State<_DesktopSidebarIntro> createState() => _DesktopSidebarIntroState();
 }
@@ -87,13 +82,11 @@ class _RailIconIntro extends StatefulWidget {
   final Widget child;
   final int order;
   final bool skipAnimation;
-
   const _RailIconIntro({
     required this.child,
     required this.order,
     this.skipAnimation = false,
   });
-
   @override
   State<_RailIconIntro> createState() => _RailIconIntroState();
 }
@@ -132,9 +125,7 @@ class _RailIconIntroState extends State<_RailIconIntro> {
 
 class _ShellPageSlot extends StatefulWidget {
   final Widget child;
-
   const _ShellPageSlot({required this.child});
-
   @override
   State<_ShellPageSlot> createState() => _ShellPageSlotState();
 }
@@ -155,9 +146,7 @@ class _ShellPageSlotState extends State<_ShellPageSlot>
 class _TabSwitchTransition extends StatefulWidget {
   final int index;
   final Widget child;
-
   const _TabSwitchTransition({required this.index, required this.child});
-
   @override
   State<_TabSwitchTransition> createState() => _TabSwitchTransitionState();
 }
@@ -218,12 +207,12 @@ class _TabSwitchTransitionState extends State<_TabSwitchTransition>
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
-
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerProviderStateMixin {
+class _AppShellState extends State<AppShell>
+    with GestureHandlerMixin, TickerProviderStateMixin {
   final Set<int> _visitedPageIndexes = <int>{0};
   late AnimationController _syncSpinController;
   String? _lastUserId;
@@ -232,7 +221,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
 
   /// 同步 tab 在桌面平台显示，Android 平板（宽屏）也显示
   static bool _shouldShowSyncTab(double screenWidth) {
-    if (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS) {
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
       return true;
     }
     return screenWidth >= 800;
@@ -241,7 +231,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   double _bottomSystemPadding(BuildContext context) {
     final media = MediaQuery.of(context);
     if (media.viewPadding.bottom > 0) return media.viewPadding.bottom;
-
     // Android 手势导航模式下部分机型 viewPadding 为 0，但底部仍有
     // systemGestureInsets。给底栏内容留一点呼吸空间，避免贴住手势条。
     return media.systemGestureInsets.bottom > 0 ? 8.0 : 0.0;
@@ -250,13 +239,26 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   /// 获取移动端悬浮底栏占据的总高度（包含外边距与安全区）
   double _getMobileBottomBarHeight(BuildContext context) {
     final bottomSafePadding = _bottomSystemPadding(context);
-    return 64.0 + 8.0 + bottomSafePadding; 
+    return 64.0 + 8.0 + bottomSafePadding;
   }
 
   /// 根据平台返回页面列表（控制 IndexedStack 和 index 映射）
   List<Widget> _pages(bool showSyncTab) => showSyncTab
-      ? [const OverviewPage(), const FilesPage(), const TasksPage(), const StorePage(), const SyncPage(), const ProfilePage()]
-      : [const OverviewPage(), const FilesPage(), const TasksPage(), const StorePage(), const ProfilePage()];
+      ? [
+          const OverviewPage(),
+          const FilesPage(),
+          const TasksPage(),
+          const StorePage(),
+          const SyncPage(),
+          const ProfilePage(),
+        ]
+      : [
+          const OverviewPage(),
+          const FilesPage(),
+          const TasksPage(),
+          const StorePage(),
+          const ProfilePage(),
+        ];
 
   @override
   void initState() {
@@ -265,12 +267,10 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       vsync: this,
       duration: const Duration(seconds: 2),
     );
-
     // 1.5秒后关闭入场动画标志，防止以后重建时重播侧边栏弹入动画
     Future.delayed(const Duration(milliseconds: 1500), () {
       if (mounted) setState(() => _showIntroAnimation = false);
     });
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showPostLoginAnnouncement();
       _checkAppUpdate();
@@ -284,16 +284,17 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     super.dispose();
   }
 
-
   Future<void> _checkAppUpdate() async {
     if (defaultTargetPlatform != TargetPlatform.android &&
         defaultTargetPlatform != TargetPlatform.windows) {
       return;
     }
-
     try {
       // MKW_ONLINE_UPDATE_AUTO_GUARD
-      if (!mkw_update.mkwOnlineUpdateEnabled || !mkw_update.mkwAutoUpdateEnabled) return;
+      if (!mkw_update.mkwOnlineUpdateEnabled ||
+          !mkw_update.mkwAutoUpdateEnabled) {
+        return;
+      }
       final result = await AppUpdateService.instance.check();
       final update = result.update;
       if (!mounted || update == null) return;
@@ -315,13 +316,12 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       }
 
       // 启动自动检查：先静默下载更新包，下载完成后再弹更新窗口。
-      // 这样用户看到“发现新版本”时，更新包已经在本地，不需要再等待下载。
-      final packagePath = await AppUpdateService.instance.downloadPackage(update);
+      // 这样用户看到"发现新版本"时，更新包已经在本地，不需要再等待下载。
+      final packagePath =
+          await AppUpdateService.instance.downloadPackage(update);
       if (!mounted) return;
-
       await DialogQueueService.instance.enqueue<void>(() async {
         if (!mounted) return;
-
         await AppUpdateDialog.show(
           context,
           update: update,
@@ -329,7 +329,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
           currentBuild: result.currentBuild,
           preDownloadedPath: packagePath,
         );
-
       });
     } catch (_) {
       // 在线更新检查/静默下载失败不能影响主界面。
@@ -340,8 +339,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   void _handleTabSelected(int index) {
     final nav = Provider.of<NavigationProvider>(context, listen: false);
     nav.setIndex(index);
-
-    final userSetting = Provider.of<UserSettingProvider>(context, listen: false);
+    final userSetting =
+        Provider.of<UserSettingProvider>(context, listen: false);
     if (index == 0) {
       // 概览页
       userSetting.loadCapacity();
@@ -368,15 +367,16 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
 
   /// 用户切换后重置所有用户相关 Provider
   void _resetProvidersOnUserChange() {
-    final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-    final userSetting = Provider.of<UserSettingProvider>(context, listen: false);
+    final fileManager =
+        Provider.of<FileManagerProvider>(context, listen: false);
+    final userSetting =
+        Provider.of<UserSettingProvider>(context, listen: false);
     final admin = Provider.of<AdminProvider>(context, listen: false);
     final sync = Provider.of<SyncProvider>(context, listen: false);
 
     fileManager.clearFiles();
     userSetting.clear();
     admin.clear();
-
     if (sync.engineInitialized) {
       sync.resetSync();
     }
@@ -390,29 +390,24 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   Future<void> _showPostLoginAnnouncement() async {
     final authProvider = context.read<AuthProvider>();
     if (!authProvider.isAuthenticated) return;
-
     try {
       final service = AnnouncementService.instance;
       final announcement = await service.getChangedSiteNotice();
       if (!mounted || announcement == null) return;
-
       await DialogQueueService.instance.enqueue<void>(() async {
         if (!mounted) return;
-
         await AnnouncementDialog.show(
           context,
           title: announcement.title,
           html: announcement.html,
           baseUrl: announcement.baseUrl,
         );
-
         await service.markDismissed(announcement);
       });
     } catch (_) {
       // 公告检查失败不能影响主界面
     }
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -431,12 +426,15 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
         canPop: false,
         onPopInvokedWithResult: (didPop, result) async {
           if (!didPop) {
-            final navProvider = Provider.of<NavigationProvider>(context, listen: false);
-            final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-
-            if (navProvider.currentIndex == 1 && fileManager.currentPath != '/') {
+            final navProvider =
+                Provider.of<NavigationProvider>(context, listen: false);
+            final fileManager =
+                Provider.of<FileManagerProvider>(context, listen: false);
+            if (navProvider.currentIndex == 1 &&
+                fileManager.currentPath != '/') {
               await fileManager.goBack();
-            } else if (navProvider.currentIndex != 0 && navProvider.currentIndex != 1) {
+            } else if (navProvider.currentIndex != 0 &&
+                navProvider.currentIndex != 1) {
               navProvider.setIndex(0);
             } else {
               await checkExitApp(context);
@@ -463,7 +461,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   Widget _buildPageContent(BuildContext context, int currentIndex) {
     _visitedPageIndexes.add(currentIndex);
     final pages = _pages(_cachedShowSyncTab);
-
     return RepaintBoundary(
       child: _TabSwitchTransition(
         index: currentIndex,
@@ -484,7 +481,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     return Consumer<SyncProvider>(
       builder: (context, sync, _) {
         final hasWorkers = sync.activeWorkerCount > 0;
-
         // 只在状态切换时启停动画，避免每次 rebuild 重启造成抖动
         if (hasWorkers && !_syncSpinController.isAnimating) {
           _syncSpinController.repeat();
@@ -492,13 +488,11 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
           _syncSpinController.stop();
           _syncSpinController.value = 0;
         }
-
         final icon = Icon(
           LucideIcons.refreshCw,
           size: size,
           weight: isSelected ? 700 : 400,
         );
-
         if (hasWorkers) {
           return ListenableBuilder(
             listenable: _syncSpinController,
@@ -516,13 +510,15 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     );
   }
 
-  Widget _buildMobileLayout(BuildContext context, NavigationProvider navProvider) {
+  Widget _buildMobileLayout(
+      BuildContext context, NavigationProvider navProvider) {
     final mediaQuery = MediaQuery.of(context);
     final bottomBarHeight = _getMobileBottomBarHeight(context);
-    
+
     // 当键盘弹起时，悬浮底栏可能会被顶起或隐藏，此时页面不需要额外的底部留白
     final isKeyboardVisible = mediaQuery.viewInsets.bottom > 0;
-    final extraBottomPadding = isKeyboardVisible ? 0.0 : (bottomBarHeight + 8.0);
+    final extraBottomPadding =
+        isKeyboardVisible ? 0.0 : (bottomBarHeight + 8.0);
 
     return Scaffold(
       extendBody: true, // 沉浸式，允许内容滑到底栏下方
@@ -530,7 +526,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
         // 核心黑科技：强行告诉子页面，底部多出了一段安全区，防止内容被遮挡
         data: mediaQuery.copyWith(
           padding: mediaQuery.padding.copyWith(bottom: extraBottomPadding),
-          viewPadding: mediaQuery.viewPadding.copyWith(bottom: extraBottomPadding),
+          viewPadding:
+              mediaQuery.viewPadding.copyWith(bottom: extraBottomPadding),
         ),
         child: _buildPageContent(context, navProvider.currentIndex),
       ),
@@ -542,7 +539,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     BuildContext context,
     NavigationProvider navProvider,
   ) {
-    final theme = Theme.of(context);
     final bottomBarHeight = _getMobileBottomBarHeight(context);
     final bottomSafePadding = _bottomSystemPadding(context);
 
@@ -556,19 +552,17 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
             left: 0,
             right: 0,
             bottom: 0,
-            height: bottomSafePadding + 8.0, 
+            height: bottomSafePadding + 8.0,
             child: ColoredBox(
-              color: theme.colorScheme.surface, // 使用全局背景色
+              color: Theme.of(context).colorScheme.surface, // 使用全局背景色
             ),
           ),
-          
           // 2. 悬浮的主体栏
           Positioned.fill(
             child: Consumer<FileManagerProvider>(
               builder: (context, fileManager, _) {
                 final showFileSelectionActions =
                     navProvider.currentIndex == 1 && fileManager.hasSelection;
-
                 return AnimatedSwitcher(
                   duration: const Duration(milliseconds: 420),
                   reverseDuration: const Duration(milliseconds: 360),
@@ -589,7 +583,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                       curve: Curves.easeOutCubic,
                       reverseCurve: Curves.easeInCubic,
                     );
-
                     return FadeTransition(
                       opacity: curved,
                       child: SlideTransition(
@@ -598,7 +591,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                           end: Offset.zero,
                         ).animate(curved),
                         child: ScaleTransition(
-                          scale: Tween<double>(begin: 0.99, end: 1).animate(curved),
+                          scale: Tween<double>(begin: 0.99, end: 1)
+                              .animate(curved),
                           alignment: Alignment.bottomCenter,
                           child: child,
                         ),
@@ -615,7 +609,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                         )
                       : KeyedSubtree(
                           key: const ValueKey('mobile-main-navigation'),
-                          child: _buildMobileMainNavigationBar(context, navProvider),
+                          child:
+                              _buildMobileMainNavigationBar(context, navProvider),
                         ),
                 );
               },
@@ -668,14 +663,14 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
             final activeCount =
                 uploadManager.activeCount + downloadManager.downloadingCount;
             final badgeLabel = activeCount > 99 ? '99+' : '$activeCount';
-
             final tabs = <Widget>[
               _buildMobileNavItem(
                 context: context,
                 selected: navProvider.currentIndex == 0,
                 label: '概览',
                 icon: const Icon(LucideIcons.layoutDashboard),
-                selectedIcon: const Icon(LucideIcons.layoutDashboard, weight: 700),
+                selectedIcon:
+                    const Icon(LucideIcons.layoutDashboard, weight: 700),
                 iconSize: iconSize,
                 labelSize: labelSize,
                 onTap: () => _handleTabSelected(0),
@@ -760,7 +755,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                     _handleTabSelected(_pages(_cachedShowSyncTab).length - 1),
               ),
             ];
-
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: tabs,
@@ -784,7 +778,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-
     final activeColor = colorScheme.primary;
     final inactiveColor = colorScheme.onSurfaceVariant;
     final currentColor = selected ? activeColor : inactiveColor;
@@ -844,7 +837,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     FileManagerProvider fileManager,
   ) {
     final selectedFiles = _selectedMobileFiles(fileManager);
-    final singleSelected = selectedFiles.length == 1 ? selectedFiles.first : null;
+    final singleSelected =
+        selectedFiles.length == 1 ? selectedFiles.first : null;
 
     return SelectionToolbar(
       selectionCount: fileManager.selectedFiles.length,
@@ -853,7 +847,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       onDownload: selectedFiles.isEmpty
           ? null
           : () async {
-              final shouldDismiss = await _downloadMobileSelectedFiles(fileManager);
+              final shouldDismiss =
+                  await _downloadMobileSelectedFiles(fileManager);
               if (shouldDismiss) _clearMobileFileSelection(fileManager);
             },
       onShare: singleSelected == null
@@ -949,7 +944,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
         archive: true,
         contextHint: fileManager.contextHint,
       );
-
       final url = _extractFirstMobileDownloadUrl(response);
       if (url == null || url.isEmpty) {
         if (mounted) ToastHelper.error('服务端没有返回下载链接');
@@ -970,7 +964,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
         savePath: '$saveDir${Platform.pathSeparator}$archiveName',
       );
       if (!mounted) return false;
-
       if (task == null) {
         ToastHelper.info('下载任务已存在');
       } else {
@@ -988,7 +981,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     required List<FileModel> selectedFiles,
   }) {
     final hasFolder = selectedFiles.any((file) => file.isFolder);
-
     showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
@@ -999,7 +991,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
               leading: const Icon(Icons.drive_file_move_outline),
               title: const Text('移动'),
               onTap: () {
-                final selectedPaths = List<String>.from(fileManager.selectedFiles);
+                final selectedPaths =
+                    List<String>.from(fileManager.selectedFiles);
                 Navigator.of(sheetContext).pop();
                 FileOperationDialogs.showBatchMoveDialog(
                   context,
@@ -1014,7 +1007,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
               leading: const Icon(Icons.content_copy),
               title: const Text('复制'),
               onTap: () {
-                final selectedPaths = List<String>.from(fileManager.selectedFiles);
+                final selectedPaths =
+                    List<String>.from(fileManager.selectedFiles);
                 Navigator.of(sheetContext).pop();
                 FileOperationDialogs.showBatchMoveDialog(
                   context,
@@ -1030,7 +1024,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
               title: const Text('压缩到压缩包'),
               onTap: () {
                 Navigator.of(sheetContext).pop();
-                FileOperationDialogs.showCompressDialog(context, fileManager, selectedFiles);
+                FileOperationDialogs.showCompressDialog(
+                    context, fileManager, selectedFiles);
                 _clearMobileFileSelection(fileManager);
               },
             ),
@@ -1081,7 +1076,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
         if (value is String && value.isNotEmpty) return value;
       }
     }
-
     return null;
   }
 
@@ -1090,7 +1084,6 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       final name = files.first.name.replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_');
       return name.toLowerCase().endsWith('.zip') ? name : '$name.zip';
     }
-
     final now = DateTime.now();
     final stamp = [
       now.year.toString().padLeft(4, '0'),
@@ -1104,8 +1097,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     return '下载文件_$stamp.zip';
   }
 
-  Widget _buildDesktopLayout(BuildContext context, NavigationProvider navProvider) {
-    final theme = Theme.of(context);
+  Widget _buildDesktopLayout(
+      BuildContext context, NavigationProvider navProvider) {
     final authProvider = context.watch<AuthProvider>();
     final user = authProvider.user;
     final displayName = user?.nickname ?? '用户';
@@ -1128,18 +1121,25 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                       preferBelow: false,
                       child: InkWell(
                         customBorder: const CircleBorder(),
-                        onTap: () => navProvider.setIndex(_pages(_cachedShowSyncTab).length - 1),
+                        onTap: () => navProvider.setIndex(
+                            _pages(_cachedShowSyncTab).length - 1),
                         child: Container(
                           padding: const EdgeInsets.all(2), // 留出边框空间，防止挤压头像
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            border: navProvider.currentIndex == _pages(_cachedShowSyncTab).length - 1
+                            border: navProvider.currentIndex ==
+                                    _pages(_cachedShowSyncTab).length - 1
                                 ? Border.all(
-                                    color: theme.colorScheme.primary,
+                                    color: Theme.of(context).colorScheme.primary,
                                     width: 2.0,
                                   )
                                 : null,
                           ),
+                          child: UserAvatar(
+                            userId: user?.id ?? '',
+                            email: user?.email,
+                            displayName: displayName,
+                            radius: 20,
                           child: UserAvatar(
                             userId: user?.id ?? '',
                             email: user?.email,
@@ -1152,25 +1152,46 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                   ),
                   destinations: [
                     NavigationRailDestination(
-                      icon: _RailIconIntro(order: 0, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.layoutDashboard)),
-                      selectedIcon: _RailIconIntro(order: 0, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.layoutDashboard, weight: 700)),
+                      icon: _RailIconIntro(
+                        order: 0,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(LucideIcons.layoutDashboard),
+                      ),
+                      selectedIcon: _RailIconIntro(
+                        order: 0,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(LucideIcons.layoutDashboard,
+                            weight: 700),
+                      ),
                       label: const Text('概览'),
                     ),
                     NavigationRailDestination(
-                      icon: _RailIconIntro(order: 1, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.folder)),
-                      selectedIcon: _RailIconIntro(order: 1, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.folder, weight: 700)),
+                      icon: _RailIconIntro(
+                        order: 1,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(LucideIcons.folder),
+                      ),
+                      selectedIcon: _RailIconIntro(
+                        order: 1,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(LucideIcons.folder, weight: 700),
+                      ),
                       label: const Text('文件'),
                     ),
                     NavigationRailDestination(
                       icon: _RailIconIntro(
                         order: 2,
                         skipAnimation: !_showIntroAnimation,
-                        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
-                          builder: (context, uploadManager, downloadManager, _) {
-                            final activeCount = uploadManager.activeCount + downloadManager.downloadingCount;
+                        child: Consumer2<UploadManagerProvider,
+                            DownloadManagerProvider>(
+                          builder: (context, uploadManager, downloadManager,
+                              _) {
+                            final activeCount = uploadManager.activeCount +
+                                downloadManager.downloadingCount;
                             return Badge(
                               isLabelVisible: activeCount > 0,
-                              label: Text(activeCount > 99 ? '99+' : '$activeCount'),
+                              label: Text(
+                                  activeCount > 99 ? '99+' : '$activeCount'),
                               child: const Icon(LucideIcons.listChecks),
                             );
                           },
@@ -1179,13 +1200,19 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                       selectedIcon: _RailIconIntro(
                         order: 2,
                         skipAnimation: !_showIntroAnimation,
-                        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
-                          builder: (context, uploadManager, downloadManager, _) {
-                            final activeCount = uploadManager.activeCount + downloadManager.downloadingCount;
-                            return Badge( // 修复选中态徽章缺失
+                        child: Consumer2<UploadManagerProvider,
+                            DownloadManagerProvider>(
+                          builder: (context, uploadManager, downloadManager,
+                              _) {
+                            final activeCount = uploadManager.activeCount +
+                                downloadManager.downloadingCount;
+                            return Badge(
+                              // 修复选中态徽章缺失
                               isLabelVisible: activeCount > 0,
-                              label: Text(activeCount > 99 ? '99+' : '$activeCount'),
-                              child: const Icon(LucideIcons.listChecks, weight: 700),
+                              label: Text(
+                                  activeCount > 99 ? '99+' : '$activeCount'),
+                              child: const Icon(LucideIcons.listChecks,
+                                  weight: 700),
                             );
                           },
                         ),
@@ -1193,8 +1220,16 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                       label: const Text('任务'),
                     ),
                     NavigationRailDestination(
-                      icon: _RailIconIntro(order: 3, skipAnimation: !_showIntroAnimation, child: const Icon(Icons.storefront_outlined)),
-                      selectedIcon: _RailIconIntro(order: 3, skipAnimation: !_showIntroAnimation, child: const Icon(Icons.storefront)),
+                      icon: _RailIconIntro(
+                        order: 3,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(Icons.storefront_outlined),
+                      ),
+                      selectedIcon: _RailIconIntro(
+                        order: 3,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(Icons.storefront),
+                      ),
                       label: const Text('商店'),
                     ),
                     if (_cachedShowSyncTab)
@@ -1208,7 +1243,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                               return Badge(
                                 isLabelVisible: count > 0,
                                 label: Text(count > 99 ? '99+' : '$count'),
-                                child: _buildSyncIcon(isSelected: false, size: 24),
+                                child:
+                                    _buildSyncIcon(isSelected: false, size: 24),
                               );
                             },
                           ),
@@ -1222,7 +1258,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                               return Badge(
                                 isLabelVisible: count > 0,
                                 label: Text(count > 99 ? '99+' : '$count'),
-                                child: _buildSyncIcon(isSelected: true, size: 24),
+                                child:
+                                    _buildSyncIcon(isSelected: true, size: 24),
                               );
                             },
                           ),
@@ -1230,12 +1267,21 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                         label: const Text('同步'),
                       ),
                     NavigationRailDestination(
-                      icon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.user)),
-                      selectedIcon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.user, weight: 700)),
+                      icon: _RailIconIntro(
+                        order: _cachedShowSyncTab ? 5 : 4,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(LucideIcons.user),
+                      ),
+                      selectedIcon: _RailIconIntro(
+                        order: _cachedShowSyncTab ? 5 : 4,
+                        skipAnimation: !_showIntroAnimation,
+                        child: const Icon(LucideIcons.user, weight: 700),
+                      ),
                       label: const Text('我的'),
                     ),
                   ],
-                  trailing: Column( // 修复：使用 Column 替代 Expanded 以防布局错误
+                  trailing: Column(
+                    // 修复：使用 Column 替代 Expanded 以防布局错误
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       const Divider(indent: 12, endIndent: 12),
@@ -1243,32 +1289,37 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
                         context,
                         icon: LucideIcons.share2,
                         label: '我的分享',
-                        onTap: () => Navigator.of(context).pushNamed(RouteNames.share),
+                        onTap: () =>
+                            Navigator.of(context).pushNamed(RouteNames.share),
                       ),
                       _buildSecondaryNavItem(
                         context,
                         icon: LucideIcons.cloud,
                         label: 'WebDAV',
-                        onTap: () => Navigator.of(context).pushNamed(RouteNames.webdav),
+                        onTap: () =>
+                            Navigator.of(context).pushNamed(RouteNames.webdav),
                       ),
                       _buildSecondaryNavItem(
                         context,
                         icon: LucideIcons.download,
                         label: '离线下载',
-                        onTap: () => Navigator.of(context).pushNamed(RouteNames.remoteDownload),
+                        onTap: () => Navigator.of(context)
+                            .pushNamed(RouteNames.remoteDownload),
                       ),
                       _buildSecondaryNavItem(
                         context,
                         icon: LucideIcons.trash2,
                         label: '回收站',
-                        onTap: () => Navigator.of(context).pushNamed(RouteNames.recycleBin),
+                        onTap: () => Navigator.of(context)
+                            .pushNamed(RouteNames.recycleBin),
                       ),
                       const Divider(indent: 12, endIndent: 12),
                       _buildSecondaryNavItem(
                         context,
                         icon: LucideIcons.settings,
                         label: '设置',
-                        onTap: () => Navigator.of(context).pushNamed(RouteNames.settings),
+                        onTap: () => Navigator.of(context)
+                            .pushNamed(RouteNames.settings),
                       ),
                       _buildSecondaryNavItem(
                         context,
@@ -1306,8 +1357,9 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       ),
       child: Tooltip(
         message: label,
+        // 修复：Tooltip 没有 preferRight 参数，删除即可。
+        // preferBelow: false 已让提示显示在图标上方，不会盖住侧边栏。
         preferBelow: false,
-        preferRight: true, // 修复：靠右侧弹出，防止盖住侧边栏
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           child: Icon(icon, size: 22, color: theme.hintColor),
@@ -1318,7 +1370,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
 
   Future<void> _handleLogout(BuildContext context) async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
+    final fileManager =
+        Provider.of<FileManagerProvider>(context, listen: false);
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1336,7 +1389,9 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
               foregroundColor: Theme.of(context).colorScheme.onError,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
             ),
             child: const Text('退出'),
           ),
@@ -1348,7 +1403,8 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       await authProvider.logout();
       fileManager.clearFiles();
       if (context.mounted) {
-        Navigator.of(context).pushNamedAndRemoveUntil(RouteNames.login, (route) => false);
+        Navigator.of(context)
+            .pushNamedAndRemoveUntil(RouteNames.login, (route) => false);
       }
     }
   }
