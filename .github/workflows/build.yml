@@ -13,13 +13,20 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: cloudreve4_flutter
 
     steps:
       - uses: actions/checkout@v5
+
+      # ========== 修复1：确保 gradlew 可执行（Windows 提交常丢权限） ==========
+      - name: Grant gradlew permission
+        run: |
+          ls -l android/gradlew || { echo "❌ android/gradlew 不存在，检查 .gitignore 是否忽略了 wrapper"; exit 1; }
+          chmod +x android/gradlew
+          ls -l android/gradlew
 
       # ========== 环境 ==========
       - name: Free disk space
@@ -38,7 +45,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # ========== 修复 zip END header not found ==========
+      # ========== 修复2：Gradle 分发预下载（带缓存 + 重试） ==========
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -49,18 +56,17 @@ jobs:
         working-directory: cloudreve4_flutter/android
         shell: bash
         run: |
-          set -o pipefail
           for i in 1 2 3; do
             if ./gradlew --version; then
               echo "✅ Gradle wrapper ready (attempt $i)"
               exit 0
             fi
             echo "⚠️ attempt $i failed, dump dists:"
-            find ~/.gradle/wrapper/dists -name '*.zip' -exec ls -lh {} \; || true
-            rm -rf ~/.gradle/wrapper/dists
+            find ~/.gradle/wrapper/dists -name '*.zip' -exec ls -lh {} \; 2>/dev/null || true
+            rm -rf ~/.gradle/wrapper/dists || true
             sleep 15
           done
-          echo "❌ Gradle 分发下载连续 3 次失败，请换镜像或稍后重试"
+          echo "❌ Gradle 分发下载连续 3 次失败"
           exit 1
 
       # ========== Android SDK / NDK ==========
@@ -75,7 +81,6 @@ jobs:
           unzip -q commandlinetools-linux-11076708_latest.zip
           rm -f commandlinetools-linux-11076708_latest.zip
 
-          # 关键：先挪到临时目录，避免 mv 把 latest 自己嵌套进去
           rm -rf "$SDK/cmdline-tools/latest"
           mkdir -p "$SDK/cmdline-tools/latest"
           mv "$SDK/cmdline-tools/bin"     "$SDK/cmdline-tools/latest/" 2>/dev/null || true
@@ -83,8 +88,8 @@ jobs:
           mv "$SDK/cmdline-tools/source.properties" "$SDK/cmdline-tools/latest/" 2>/dev/null || true
           mv "$SDK/cmdline-tools/NOTICE.txt"        "$SDK/cmdline-tools/latest/" 2>/dev/null || true
 
-          echo "ANDROID_HOME=$SDK"      >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK"  >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK"     >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK/platform-tools"           >> "$GITHUB_PATH"
 
@@ -133,15 +138,32 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.41.9'
           cache: true
+
+      - name: Flutter version
+        run: flutter --version
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      # ========== 提前暴露 Dart 编译错误（几秒 vs 十几分钟） ==========
+      - name: Flutter analyze
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log || true
+
+      - name: Show analyze errors
+        if: always()
+        working-directory: cloudreve4_flutter
+        run: |
+          {
+            echo "## Dart 编译错误"
+            echo '```'
+            grep -E "^[[:space:]]*error" analyze.log | head -60 || echo "（无 error）"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Configure Android SDK versions
         run: |
-          # 追加而非覆盖，并显式写 sdk.dir，避免 SDK 定位失败
           {
             echo "sdk.dir=$ANDROID_HOME"
             echo "flutter.compileSdkVersion=36"
@@ -161,11 +183,22 @@ jobs:
           printf 'storePassword=cloudreve123\nkeyPassword=cloudreve123\nkeyAlias=release\nstoreFile=%s\n' \
             "$RUNNER_TEMP/release.keystore" > android/key.properties
 
-      # ========== 构建：单一可直装 APK ==========
+      # ========== 构建单一可直装 APK ==========
       - name: Build APK
         run: |
-          flutter build apk --release
+          flutter build apk --release 2>&1 | tee build.log
           ls -lh build/app/outputs/flutter-apk/
+
+      - name: Show build errors
+        if: failure()
+        working-directory: cloudreve4_flutter
+        run: |
+          {
+            echo "## 构建失败原因"
+            echo '```'
+            grep -n -A 25 -B 5 "What went wrong\|FAILURE:\|Caused by\|zip END header\|No such file\|error:" build.log | tail -150 || echo "未匹配到关键词"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK
         uses: actions/upload-artifact@v5
