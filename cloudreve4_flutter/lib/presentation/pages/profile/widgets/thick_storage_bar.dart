@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:cloudreve4_flutter/core/utils/format_utils.dart'; // 假设你有这个工具类，如果没有请替换为你的大小格式化方法
 
 class ThickStorageBar extends StatelessWidget {
   final int used;
