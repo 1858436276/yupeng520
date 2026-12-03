@@ -48,7 +48,7 @@ class DesktopActionButtons extends StatelessWidget {
           visualDensity: VisualDensity.compact,
           color: colorScheme.onSurfaceVariant,
         ),
-        _buildSortMenu(fileManager, popupShape),
+        _buildSortMenu(context, fileManager, popupShape),
         Consumer<FileManagerProvider>(
           builder: (context, fm, _) {
             final icon = fm.viewType == FileViewType.list
@@ -71,7 +71,7 @@ class DesktopActionButtons extends StatelessWidget {
         ),
         IconButton(
           icon: Icon(
-            fileManager.isLoading ? Icons.hourglass_empty : Icons.refresh, 
+            fileManager.isLoading ? Icons.hourglass_empty : Icons.refresh,
             size: 19,
           ),
           onPressed: () => fileManager.refreshFiles(),
@@ -92,7 +92,7 @@ class DesktopActionButtons extends StatelessWidget {
             tooltip: '新建',
             padding: const EdgeInsets.all(8),
             position: PopupMenuPosition.under,
-            shape: popupShape, // 统一弹窗圆角
+            shape: popupShape,
             color: colorScheme.surface,
             onSelected: (value) {
               if (value == 'folder') {
@@ -129,7 +129,11 @@ class DesktopActionButtons extends StatelessWidget {
     );
   }
 
-  Widget _buildSortMenu(FileManagerProvider fileManager, ShapeBorder shape) {
+  Widget _buildSortMenu(
+    BuildContext context,
+    FileManagerProvider fileManager,
+    ShapeBorder shape,
+  ) {
     final theme = Theme.of(context);
     final allOptions = [
       for (final field in SortField.values)
@@ -141,7 +145,7 @@ class DesktopActionButtons extends StatelessWidget {
       tooltip: '排序',
       position: PopupMenuPosition.under,
       padding: const EdgeInsets.all(8),
-      shape: shape, // 统一弹窗圆角
+      shape: shape,
       color: theme.colorScheme.surface,
       onSelected: (option) => fileManager.setSortOption(option),
       itemBuilder: (context) => allOptions.map((option) {
@@ -155,8 +159,8 @@ class DesktopActionButtons extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: Icon(
-                    Icons.check, 
-                    size: 16, 
+                    Icons.check,
+                    size: 16,
                     color: theme.colorScheme.primary,
                   ),
                 )
