@@ -82,15 +82,32 @@ class _RecentActivityListState extends State<RecentActivityList> {
 
             if (sections.isEmpty) {
               return Card(
+                elevation: 0,
+                margin: EdgeInsets.zero,
+                color: colorScheme.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+                    width: 1,
+                  ),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(32),
                   child: Center(
                     child: Column(
                       children: [
-                        Icon(
-                          LucideIcons.activity,
-                          size: 40,
-                          color: theme.hintColor.withValues(alpha: 0.5),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            LucideIcons.activity,
+                            size: 40,
+                            color: colorScheme.outline,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Text(
@@ -270,7 +287,17 @@ class _RecentActivityListState extends State<RecentActivityList> {
     final colorScheme = theme.colorScheme;
 
     return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: colorScheme.surface,
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -326,7 +353,7 @@ class _RecentActivityListState extends State<RecentActivityList> {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8), // 微微增加圆角
       ),
       child: Row(
         children: [
@@ -400,7 +427,7 @@ class _RecentActivityListState extends State<RecentActivityList> {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: statusColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
                 row.detail,

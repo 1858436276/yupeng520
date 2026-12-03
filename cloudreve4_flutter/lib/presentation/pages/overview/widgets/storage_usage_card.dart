@@ -45,7 +45,6 @@ class _StorageUsageCardState extends State<StorageUsageCard>
 
     final nextTarget = (percentage / 100).clamp(0.0, 1.0).toDouble();
     // 仅当已有真实数据、已设置过目标、且目标确实未变化时跳过，避免重复动画。
-    // _targetProgress >= 0 保证首次即使 nextTarget 很小（容量使用率低）也能触发动画。
     if (_hasRealData && _targetProgress >= 0 && (nextTarget - _targetProgress).abs() < 0.001) return;
 
     final begin = _progressAnimation.value.clamp(0.0, 1.0).toDouble();
@@ -82,6 +81,16 @@ class _StorageUsageCardState extends State<StorageUsageCard>
         final displayUsed = _hasRealData ? used : 0;
 
         return Card(
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: colorScheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+              width: 1,
+            ),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -112,9 +121,8 @@ class _StorageUsageCardState extends State<StorageUsageCard>
                       painter: _SemiCircleProgressPainter(
                         progress: animatedProgress,
                         color: colorScheme.primary,
-                        backgroundColor: colorScheme.primary.withValues(
-                          alpha: 0.12,
-                        ),
+                        // 底环使用 surfaceContainerHighest，深浅色模式都能看清
+                        backgroundColor: colorScheme.surfaceContainerHighest,
                       ),
                     ),
                   ),
@@ -125,6 +133,7 @@ class _StorageUsageCardState extends State<StorageUsageCard>
                     '${_formatBytes(displayUsed)} / ${_formatBytes(total)}',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.hintColor,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
@@ -146,12 +155,15 @@ class _StorageUsageCardState extends State<StorageUsageCard>
   }
 
   String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) {
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes <= 0) return '0 B';
+    const suffixes = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var i = 0;
+    double size = bytes.toDouble();
+    while (size >= 1024 && i < suffixes.length - 1) {
+      size /= 1024;
+      i++;
     }
-    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+    return '${size.toStringAsFixed(1)} ${suffixes[i]}';
   }
 }
 
