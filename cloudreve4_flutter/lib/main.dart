@@ -156,7 +156,6 @@ void main() async {
   AppLogger.i("应用启动，日志系统就绪");
 
   unawaited(SiteBrandCacheService.instance.migrateAllLegacy());
-
   UploadForegroundService.initCommunicationPort();
 
   // 初始化 Flutter Rust Bridge
@@ -178,6 +177,7 @@ void main() async {
     }
     FlutterError.presentError(details);
   };
+
   PlatformDispatcher.instance.onError = (error, stack) {
     if (error is PathAccessException) {
       return true;
@@ -189,23 +189,34 @@ void main() async {
   if (Platform.isWindows || Platform.isLinux) {
     final singleInstance = FlutterSingleInstance();
     final addr = FlutterSingleInstance.address as InternetAddress;
-    final bool isFirstInstance = await singleInstance.isFirstInstance();
 
+    final bool isFirstInstance = await singleInstance.isFirstInstance();
     if (!isFirstInstance) {
       AppLogger.i("程序已经在运行, 尝试唤醒...");
       await singleInstance.focus({"action": "bring_to_front_showWindow"});
       exit(0);
     }
+
     final String processName =
         await singleInstance.getProcessName(pid) ?? "Unknown";
     final File? pidFile = await singleInstance.getPidFile(processName);
+
     int port = FlutterSingleInstance.port;
 
-    if (await pidFile!.exists()) {
+    // 修复：pidFile 可能为 null，不能直接 ! 解包
+    if (pidFile != null && await pidFile.exists()) {
       try {
         final content = await pidFile.readAsString();
         final Map<String, dynamic> data = jsonDecode(content);
-        port = data['port'] ?? 0;
+        // 修复：port 可能是 int 也可能是 String，统一转 int
+        final rawPort = data['port'];
+        if (rawPort is int) {
+          port = rawPort;
+        } else if (rawPort is num) {
+          port = rawPort.toInt();
+        } else if (rawPort is String) {
+          port = int.tryParse(rawPort) ?? port;
+        }
       } catch (e) {
         AppLogger.e(
           "Get FlutterSingleInstance port has error: ${e.toString()}",
@@ -214,7 +225,7 @@ void main() async {
     }
 
     AppLogger.i(
-      "processName: $processName \npid: $pid \npidFile: ${pidFile.path.toString()} \nSingleInstance RPC address:port: ${addr.address}:$port",
+      "processName: $processName \npid: $pid \npidFile: ${pidFile?.path ?? 'null'} \nSingleInstance RPC address:port: ${addr.address}:$port",
     );
 
     FlutterSingleInstance.onFocus = (metadata) async {
@@ -223,11 +234,11 @@ void main() async {
     };
 
     await DesktopService.instance.initialize();
-
     GlobalShortcutsService.instance.init();
   }
 
   MediaKit.ensureInitialized();
+
   await ServerService.instance.init();
   await ApiService.instance.init();
   await CacheManagerService.instance.initialize();
@@ -330,7 +341,6 @@ class AppView extends StatelessWidget {
       scrolledUnderElevation: 0,
       centerTitle: true,
     );
-
     final darkAppBarTheme = AppBarTheme(
       systemOverlayStyle: SystemUiOverlayStyle.light,
       backgroundColor: Colors.transparent,
@@ -356,7 +366,9 @@ class AppView extends StatelessWidget {
         navigatorObservers: [routeObserver],
         builder: (context, child) {
           if (child == null) return const SizedBox.shrink();
+
           Widget currentWidget = child;
+
           if (Platform.isWindows || Platform.isLinux) {
             currentWidget = Material(
               color: themeProvider.isDark
@@ -386,7 +398,7 @@ class AppView extends StatelessWidget {
             );
             currentWidget = FilterQualityWidget(child: currentWidget);
           }
-          
+
           final wrapped = Platform.isAndroid
               ? WithForegroundTask(child: ErrorHandler(child: currentWidget))
               : ErrorHandler(child: currentWidget);
@@ -424,22 +436,20 @@ class AppView extends StatelessWidget {
   }
 }
 
+/// 修复：原实现 `ImageFiltered(imageFilter: ColorFilter.mode(...))` 类型不合法
+/// （ColorFilter 不是 ImageFilter），且 transparent + multiply 会把整个界面
+/// 压成黑色。这里直接透传 child，保留类名避免调用点改动。
+/// 如果确实需要滤镜，请改用 `ColorFiltered(colorFilter: ...)` 并给出合理颜色。
 class FilterQualityWidget extends StatelessWidget {
   final Widget child;
   const FilterQualityWidget({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return ImageFiltered(
-      imageFilter: ColorFilter.mode(Colors.transparent, BlendMode.multiply),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) => child;
 }
 
 class ErrorHandler extends StatelessWidget {
   final Widget child;
-
   const ErrorHandler({super.key, required this.child});
 
   @override
@@ -448,6 +458,8 @@ class ErrorHandler extends StatelessWidget {
       builder: (context, authProvider, child) {
         if (authProvider.hasRefreshTokenExpired) {
           WidgetsBinding.instance.addPostFrameCallback((_) async {
+            // 修复：postFrame 回调执行时 context 可能已失效，先判 mounted
+            if (!context.mounted) return;
             final navigator = Navigator.of(context);
             ToastHelper.failure('登录已过期，请重新登录');
             navigator.pushNamedAndRemoveUntil(
