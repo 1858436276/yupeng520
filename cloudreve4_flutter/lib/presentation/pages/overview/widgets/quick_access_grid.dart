@@ -161,51 +161,46 @@ class _QuickAccessButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final foreground = isDark ? Colors.white : item.color.darken(0.52);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    
+    // 使用浅色背景 + 主题色描边，告别厚重渐变
+    final backgroundColor = item.color.withValues(alpha: isDark ? 0.2 : 0.1);
+    final borderColor = item.color.withValues(alpha: 0.25);
+    final foregroundColor = isDark ? Colors.white : item.color;
 
     return Material(
-      color: item.color.withValues(alpha: isDark ? 0.20 : 0.24),
-      borderRadius: BorderRadius.circular(18),
+      color: backgroundColor,
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: DecoratedBox(
+        child: Container(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                item.color.withValues(alpha: isDark ? 0.34 : 0.72),
-                item.color.withValues(alpha: isDark ? 0.18 : 0.42),
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: item.color.withValues(alpha: 0.28)),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderColor, width: 1),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: SizedBox(
-              height: fillHeight ? double.infinity : null,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(item.icon, color: foreground, size: 22),
-                  const SizedBox(width: 9),
-                  Flexible(
-                    child: Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: foreground,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                      ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: SizedBox(
+            height: fillHeight ? double.infinity : null,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(item.icon, color: foregroundColor, size: 22),
+                const SizedBox(width: 9),
+                Flexible(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: foregroundColor,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
