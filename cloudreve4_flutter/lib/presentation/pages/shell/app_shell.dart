@@ -1306,8 +1306,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
       ),
       child: Tooltip(
         message: label,
-        preferBelow: false,
-        preferRight: true, // 修复：靠右侧弹出，防止盖住侧边栏
+        preferBelow: false, // 修复：删除不存在的 preferRight 参数
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           child: Icon(icon, size: 22, color: theme.hintColor),
