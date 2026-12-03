@@ -20,7 +20,7 @@ class AdminSection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 14),
+          padding: const EdgeInsets.only(left: 4, bottom: 12),
           child: Row(
             children: [
               Icon(LucideIcons.shield, size: 18, color: colorScheme.primary),
@@ -35,8 +35,14 @@ class AdminSection extends StatelessWidget {
           selector: (_, p) => p.isLoading,
           builder: (_, isLoading, _) {
             if (isLoading) {
-              return const Card(
-                child: Padding(
+              return Card(
+                elevation: 0,
+                color: colorScheme.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                ),
+                child: const Padding(
                   padding: EdgeInsets.all(32),
                   child: Center(child: CircularProgressIndicator()),
                 ),
@@ -76,6 +82,13 @@ class _GroupsCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -104,11 +117,12 @@ class _GroupsCard extends StatelessWidget {
                   padding: EdgeInsets.zero,
                   style: IconButton.styleFrom(
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: BorderSide(color: colorScheme.outlineVariant),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             if (groups.isEmpty)
               Padding(
                 padding: const EdgeInsets.all(16),
@@ -118,7 +132,21 @@ class _GroupsCard extends StatelessWidget {
                 ),
               )
             else
-              ...groups.map((group) => _GroupItem(group: group)),
+              ...groups.asMap().entries.map((entry) {
+                final index = entry.key;
+                final group = entry.value;
+                return Column(
+                  children: [
+                    _GroupItem(group: group),
+                    if (index < groups.length - 1)
+                      Divider(
+                        height: 1,
+                        indent: 48,
+                        color: colorScheme.outlineVariant.withValues(alpha: 0.3),
+                      ),
+                  ],
+                );
+              }),
           ],
         ),
       ),
@@ -135,7 +163,7 @@ class _GroupsCard extends StatelessWidget {
         child: TextField(
           controller: controller,
           autofocus: true,
-          decoration: _StyledInputDecoration(
+          decoration: const _StyledInputDecoration(
             labelText: '用户组名称',
             hintText: '请输入用户组名称',
           ),
@@ -173,22 +201,22 @@ class _GroupItem extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
           Container(
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(8),
+              color: colorScheme.primaryContainer.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Center(
               child: Text(
                 group.name[0],
                 style: TextStyle(
-                  color: colorScheme.onPrimaryContainer,
-                  fontWeight: FontWeight.w600,
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w700,
                   fontSize: 14,
                 ),
               ),
@@ -216,16 +244,16 @@ class _GroupItem extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                 color: colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(999),
               ),
               child: Text('管理员',
                   style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600)),
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w700)),
             )
           else
             IconButton(
-              icon: Icon(LucideIcons.trash2, size: 16, color: colorScheme.error.withValues(alpha: 0.7)),
+              icon: Icon(LucideIcons.trash2, size: 18, color: colorScheme.error),
               onPressed: () => _confirmDeleteGroup(context, group),
               tooltip: '删除',
               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -282,6 +310,13 @@ class _UsersCard extends StatelessWidget {
         final selectedCount = data.$2;
 
         return Card(
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: colorScheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -320,6 +355,9 @@ class _UsersCard extends StatelessWidget {
                         tooltip: '取消选择',
                         constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                         padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          side: BorderSide(color: colorScheme.outlineVariant),
+                        ),
                       ),
                     ] else ...[
                       IconButton.outlined(
@@ -328,14 +366,20 @@ class _UsersCard extends StatelessWidget {
                         tooltip: '多选',
                         constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                         padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          side: BorderSide(color: colorScheme.outlineVariant),
+                        ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 8),
                       IconButton.outlined(
                         icon: const Icon(LucideIcons.plus, size: 18),
                         onPressed: () => _showCreateUserDialog(context),
                         tooltip: '创建用户',
                         constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                         padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          side: BorderSide(color: colorScheme.outlineVariant),
+                        ),
                       ),
                     ],
                   ],
@@ -366,7 +410,21 @@ class _UsersCard extends StatelessWidget {
                     ),
                   )
                 else
-                  ...users.map((user) => _UserItem(user: user)),
+                  ...users.asMap().entries.map((entry) {
+                    final index = entry.key;
+                    final user = entry.value;
+                    return Column(
+                      children: [
+                        _UserItem(user: user),
+                        if (index < users.length - 1)
+                          Divider(
+                            height: 1,
+                            indent: 48,
+                            color: colorScheme.outlineVariant.withValues(alpha: 0.3),
+                          ),
+                      ],
+                    );
+                  }),
               ],
             ),
           ),
@@ -393,7 +451,7 @@ class _UsersCard extends StatelessWidget {
             children: [
               TextField(
                 controller: emailController,
-                decoration: _StyledInputDecoration(
+                decoration: const _StyledInputDecoration(
                   labelText: '邮箱',
                   hintText: 'user@example.com',
                   prefixIcon: Icon(LucideIcons.mail, size: 18),
@@ -403,7 +461,7 @@ class _UsersCard extends StatelessWidget {
               const SizedBox(height: 16),
               TextField(
                 controller: nickController,
-                decoration: _StyledInputDecoration(
+                decoration: const _StyledInputDecoration(
                   labelText: '昵称',
                   hintText: '请输入昵称',
                   prefixIcon: Icon(LucideIcons.user, size: 18),
@@ -412,7 +470,7 @@ class _UsersCard extends StatelessWidget {
               const SizedBox(height: 16),
               TextField(
                 controller: passwordController,
-                decoration: _StyledInputDecoration(
+                decoration: const _StyledInputDecoration(
                   labelText: '密码',
                   hintText: '请输入密码',
                   prefixIcon: Icon(LucideIcons.lock, size: 18),
@@ -517,22 +575,16 @@ class _GroupChipSelector extends StatelessWidget {
               label: Text(group.name),
               selected: selected,
               onSelected: (_) => onChanged(selected ? null : group.id),
-              avatar: selected
-                  ? null
-                  : CircleAvatar(
-                      radius: 10,
-                      backgroundColor: colorScheme.primaryContainer,
-                      child: Text(
-                        group.name[0],
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: selected ? Colors.transparent : colorScheme.outlineVariant,
+                ),
+              ),
+              selectedColor: colorScheme.primaryContainer,
+              labelStyle: TextStyle(
+                color: selected ? colorScheme.primary : colorScheme.onSurface,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
               ),
             );
           }).toList(),
@@ -543,7 +595,7 @@ class _GroupChipSelector extends StatelessWidget {
             child: Text(
               '请选择用户组',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.error.withValues(alpha: 0.7),
+                color: colorScheme.error,
                 fontSize: 12,
               ),
             ),
@@ -579,7 +631,7 @@ class _UserItem extends StatelessWidget {
           onTap: isSelecting ? () => adminProvider.toggleUserSelection(user.id) : null,
           borderRadius: BorderRadius.circular(8),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.symmetric(vertical: 10),
             child: Row(
               children: [
                 if (isSelecting)
@@ -613,7 +665,7 @@ class _UserItem extends StatelessWidget {
                             const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 1),
+                                  horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
                                 color: _isAdminGroup(user.group!)
                                     ? colorScheme.primaryContainer
@@ -623,9 +675,9 @@ class _UserItem extends StatelessWidget {
                               child: Text(user.group!.name,
                                   style: theme.textTheme.labelSmall?.copyWith(
                                     color: _isAdminGroup(user.group!)
-                                        ? colorScheme.onPrimaryContainer
+                                        ? colorScheme.primary
                                         : theme.hintColor,
-                                    fontWeight: FontWeight.w500,
+                                    fontWeight: FontWeight.w600,
                                   )),
                             ),
                           ],
@@ -690,7 +742,7 @@ class _StyledDialog extends StatelessWidget {
                       color: colorScheme.primaryContainer,
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(icon, size: 18, color: colorScheme.onPrimaryContainer),
+                    child: Icon(icon, size: 18, color: colorScheme.primary),
                   ),
                   const SizedBox(width: 12),
                   Text(title,
@@ -708,7 +760,7 @@ class _StyledDialog extends StatelessWidget {
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: TextButton.styleFrom(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                     ),
                     child: const Text('取消'),
@@ -717,8 +769,8 @@ class _StyledDialog extends StatelessWidget {
                   FilledButton(
                     onPressed: () => onConfirm(),
                     style: FilledButton.styleFrom(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
                     ),
                     child: const Text('确认'),
                   ),
@@ -777,8 +829,8 @@ class _StyledConfirmDialog extends StatelessWidget {
                     child: Icon(icon,
                         size: 18,
                         color: isDestructive
-                            ? colorScheme.onErrorContainer
-                            : colorScheme.onPrimaryContainer),
+                            ? colorScheme.error
+                            : colorScheme.primary),
                   ),
                   const SizedBox(width: 12),
                   Text(title,
@@ -796,7 +848,7 @@ class _StyledConfirmDialog extends StatelessWidget {
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: TextButton.styleFrom(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                     ),
                     child: const Text('取消'),
@@ -806,8 +858,9 @@ class _StyledConfirmDialog extends StatelessWidget {
                     onPressed: onConfirm,
                     style: FilledButton.styleFrom(
                       backgroundColor: isDestructive ? colorScheme.error : null,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      foregroundColor: isDestructive ? colorScheme.onError : null,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
                     ),
                     child: const Text('确认'),
                   ),
@@ -829,8 +882,10 @@ class _StyledInputDecoration extends InputDecoration {
     super.prefixIcon,
   }) : super(
          filled: true,
+         fillColor: const Color(0x00000000), // 让外层主题接管填充色，如果不行可以改回 surfaceContainerHighest.withValues(alpha: 0.3)
          border: const OutlineInputBorder(
            borderRadius: BorderRadius.all(Radius.circular(12)),
+           borderSide: BorderSide.none,
          ),
          enabledBorder: const OutlineInputBorder(
            borderRadius: BorderRadius.all(Radius.circular(12)),

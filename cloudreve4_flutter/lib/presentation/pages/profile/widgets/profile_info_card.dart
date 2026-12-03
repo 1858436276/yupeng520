@@ -20,6 +20,16 @@ class ProfileInfoCard extends StatelessWidget {
     final displayName = user?.nickname ?? '用户';
 
     return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -59,14 +69,14 @@ class ProfileInfoCard extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
-                                color: colorScheme.primaryContainer,
+                                color: colorScheme.primaryContainer.withValues(alpha: 0.6),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
                                 '管理员',
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colorScheme.onPrimaryContainer,
-                                  fontWeight: FontWeight.w600,
+                                  color: colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
@@ -103,7 +113,7 @@ class ProfileInfoCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             Consumer<UserSettingProvider>(
               builder: (context, userSetting, _) {
                 final capacity = userSetting.capacity;
