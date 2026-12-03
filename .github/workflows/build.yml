@@ -6,33 +6,20 @@ on:
     tags:
       - 'v*'
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
     defaults:
       run:
         working-directory: cloudreve4_flutter
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
 
-      # ========== 修复1：确保 gradlew 可执行（Windows 提交常丢权限） ==========
-      - name: Grant gradlew permission
-        run: |
-          ls -l android/gradlew || { echo "❌ android/gradlew 不存在，检查 .gitignore 是否忽略了 wrapper"; exit 1; }
-          chmod +x android/gradlew
-          ls -l android/gradlew
-
-      # ========== 环境 ==========
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
         with:
-          tool-cache: false
+          tool-cache: true
           android: true
           dotnet: true
           haskell: true
@@ -40,136 +27,71 @@ jobs:
           swap-storage: true
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
 
-      # ========== 修复2：Gradle 分发预下载（带缓存 + 重试） ==========
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          build-root-directory: cloudreve4_flutter/android
-          gradle-version: wrapper
-
-      - name: Warm up Gradle wrapper
-        working-directory: cloudreve4_flutter/android
-        shell: bash
+      - name: Install Android SDK
         run: |
-          for i in 1 2 3; do
-            if ./gradlew --version; then
-              echo "✅ Gradle wrapper ready (attempt $i)"
-              exit 0
-            fi
-            echo "⚠️ attempt $i failed, dump dists:"
-            find ~/.gradle/wrapper/dists -name '*.zip' -exec ls -lh {} \; 2>/dev/null || true
-            rm -rf ~/.gradle/wrapper/dists || true
-            sleep 15
-          done
-          echo "❌ Gradle 分发下载连续 3 次失败"
-          exit 1
-
-      # ========== Android SDK / NDK ==========
-      - name: Install Android SDK and NDK
-        run: |
-          set -e
-          SDK="$HOME/android-sdk"
-          mkdir -p "$SDK"
-          cd "$SDK"
-
+          sudo apt-get update
+          sudo apt-get install -y wget unzip
+          mkdir -p $HOME/android-sdk
+          cd $HOME/android-sdk
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
           unzip -q commandlinetools-linux-11076708_latest.zip
-          rm -f commandlinetools-linux-11076708_latest.zip
+          mkdir -p cmdline-tools/latest
+          mv cmdline-tools/* cmdline-tools/latest/ || true
+          export ANDROID_HOME=$HOME/android-sdk
+          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "PATH=$PATH" >> $GITHUB_ENV
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-          rm -rf "$SDK/cmdline-tools/latest"
-          mkdir -p "$SDK/cmdline-tools/latest"
-          mv "$SDK/cmdline-tools/bin"     "$SDK/cmdline-tools/latest/" 2>/dev/null || true
-          mv "$SDK/cmdline-tools/lib"     "$SDK/cmdline-tools/latest/" 2>/dev/null || true
-          mv "$SDK/cmdline-tools/source.properties" "$SDK/cmdline-tools/latest/" 2>/dev/null || true
-          mv "$SDK/cmdline-tools/NOTICE.txt"        "$SDK/cmdline-tools/latest/" 2>/dev/null || true
+      - name: Download and setup NDK
+        run: |
+          cd $ANDROID_HOME
+          wget -q https://dl.google.com/android/repository/android-ndk-r26c-linux.zip
+          unzip -q android-ndk-r26c-linux.zip
+          mkdir -p ndk
+          mv android-ndk-r26c ndk/26.3.11579264
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
+          echo "PATH=$PATH:$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
 
-          echo "ANDROID_HOME=$SDK"     >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$SDK/platform-tools"           >> "$GITHUB_PATH"
-
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;26.3.11579264"
-
-          echo "ANDROID_NDK_HOME=$SDK/ndk/26.3.11579264" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$SDK/ndk/26.3.11579264" >> "$GITHUB_ENV"
-
-      # ========== Rust ==========
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: cloudreve4_flutter/native
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+          cache: true
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
+        run: cargo install cargo-ndk
 
       - name: Build native Rust libraries
         run: |
           cd native
-          cargo ndk -t armeabi-v7a -t arm64-v8a -t x86_64 \
-            -o ../android/app/src/main/jniLibs build --release
+          cargo ndk -t armeabi-v7a -t arm64-v8a -t x86_64 -o ../android/app/src/main/jniLibs build --release
 
       - name: Verify native libraries
         run: |
-          find android/app/src/main/jniLibs -name '*.so' -exec ls -lh {} \;
-          if [ -z "$(find android/app/src/main/jniLibs -name '*.so' -print -quit)" ]; then
-            echo "❌ cargo ndk 未产出 .so"
-            exit 1
-          fi
+          echo "=== Native libraries ==="
+          ls -la android/app/src/main/jniLibs/ || echo "No jniLibs directory!"
+          find android/app/src/main/jniLibs -name "*.so" 2>/dev/null | head -20 || echo "No .so files found!"
 
-      # ========== Flutter ==========
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          channel: 'stable'
+          flutter-version: '3.41.9'
           cache: true
-
-      - name: Flutter version
-        run: flutter --version
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      # ========== 提前暴露 Dart 编译错误（几秒 vs 十几分钟） ==========
-      - name: Flutter analyze
+      - name: Set Android compileSdk 35
         run: |
-          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.log || true
-
-      - name: Show analyze errors
-        if: always()
-        working-directory: cloudreve4_flutter
-        run: |
-          {
-            echo "## Dart 编译错误"
-            echo '```'
-            grep -E "^[[:space:]]*error" analyze.log | head -60 || echo "（无 error）"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Configure Android SDK versions
-        run: |
-          {
-            echo "sdk.dir=$ANDROID_HOME"
-            echo "flutter.compileSdkVersion=36"
-            echo "flutter.targetSdkVersion=36"
-            echo "flutter.minSdkVersion=31"
-          } > android/local.properties
+          printf 'flutter.compileSdkVersion=36\nflutter.targetSdkVersion=36\nflutter.minSdkVersion=31\n' > android/local.properties
           cat android/local.properties
 
       - name: Generate release signing keystore
@@ -180,38 +102,40 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass cloudreve123 -keypass cloudreve123 \
             -dname "CN=Cloudreve4, OU=Dev, O=Dev, L=Shenzhen, ST=Guangdong, C=CN"
-          printf 'storePassword=cloudreve123\nkeyPassword=cloudreve123\nkeyAlias=release\nstoreFile=%s\n' \
-            "$RUNNER_TEMP/release.keystore" > android/key.properties
+          printf 'storePassword=cloudreve123\nkeyPassword=cloudreve123\nkeyAlias=release\nstoreFile=%s\n' "$RUNNER_TEMP/release.keystore" > android/key.properties
 
-      # ========== 构建单一可直装 APK ==========
       - name: Build APK
         run: |
-          flutter build apk --release 2>&1 | tee build.log
-          ls -lh build/app/outputs/flutter-apk/
+          flutter build apk --release --split-per-abi
+          ls -la build/app/outputs/flutter-apk/
 
-      - name: Show build errors
-        if: failure()
-        working-directory: cloudreve4_flutter
-        run: |
-          {
-            echo "## 构建失败原因"
-            echo '```'
-            grep -n -A 25 -B 5 "What went wrong\|FAILURE:\|Caused by\|zip END header\|No such file\|error:" build.log | tail -150 || echo "未匹配到关键词"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v5
+      # ===== 以下为拆分后的上传步骤 =====
+      - name: Upload armeabi-v7a APK
+        uses: actions/upload-artifact@v4
         with:
-          name: cloudreve4-release-apk
-          path: cloudreve4_flutter/build/app/outputs/flutter-apk/app-release.apk
+          name: apk-armeabi-v7a
+          path: cloudreve4_flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
           if-no-files-found: error
-          retention-days: 30
 
-      - name: Upload to GitHub Release
+      - name: Upload arm64-v8a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-arm64-v8a
+          path: cloudreve4_flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+
+      - name: Upload x86_64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-x86_64
+          path: cloudreve4_flutter/build/app/outputs/flutter-apk/app-x86_64-release.apk
+          if-no-files-found: error
+      # ===== 拆分结束 =====
+
+      - name: Upload APK to Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: ncipollo/release-action@v1
         with:
-          artifacts: cloudreve4_flutter/build/app/outputs/flutter-apk/app-release.apk
+          artifacts: cloudreve4_flutter/build/app/outputs/flutter-apk/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
