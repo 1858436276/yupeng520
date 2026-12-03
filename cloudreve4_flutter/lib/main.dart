@@ -386,16 +386,21 @@ class AppView extends StatelessWidget {
             );
             currentWidget = FilterQualityWidget(child: currentWidget);
           }
-          
+
           final wrapped = Platform.isAndroid
               ? WithForegroundTask(child: ErrorHandler(child: currentWidget))
               : ErrorHandler(child: currentWidget);
 
+          // 修复系统导航栏黑边问题
+          final systemNavColor = themeProvider.isDark
+              ? const Color(0xFF1E1E1E) // 深色模式下的底色
+              : const Color(0xFFF8F9FA); // 浅色模式下的底色（根据你的主题调整，通常用 surface）
+              
           final overlayStyle = SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
-            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarColor: systemNavColor, // 强制指定颜色
             systemStatusBarContrastEnforced: false,
-            systemNavigationBarContrastEnforced: false,
+            systemNavigationBarContrastEnforced: false, // 禁用系统强制加对比度黑边
             statusBarIconBrightness: themeProvider.isDark
                 ? Brightness.light
                 : Brightness.dark,
@@ -405,6 +410,7 @@ class AppView extends StatelessWidget {
             systemNavigationBarIconBrightness: themeProvider.isDark
                 ? Brightness.light
                 : Brightness.dark,
+            systemNavigationBarDividerColor: Colors.transparent, // 去除分割线
           );
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
