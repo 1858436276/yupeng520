@@ -12,6 +12,7 @@ import 'widgets/recent_activity_list.dart';
 import 'widgets/search_entry_card.dart';
 
 import 'package:cloudreve4_flutter/mkw_packager/generated/qr_login_config.dart';
+
 /// 入场动画包装：交错淡入 + 缩放 + 上滑。
 /// 监听 NavigationProvider，切回概览页时自动重播。
 class _OverviewEntrance extends StatefulWidget {
@@ -158,7 +159,13 @@ class _OverviewPageState extends State<OverviewPage> {
             : null,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        // 修复：避让底部悬浮栏
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 16,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
         child: isWide ? _buildWideLayout() : _buildNarrowLayout(),
       ),
     );
@@ -183,6 +190,7 @@ class _OverviewPageState extends State<OverviewPage> {
 
   /// 窄屏：上下堆叠
   Widget _buildNarrowLayout() {
+    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -193,8 +201,18 @@ class _OverviewPageState extends State<OverviewPage> {
         _OverviewEntrance(
           delayMs: 180,
           child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            color: theme.colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                width: 1,
+              ),
+            ),
+            child: const Padding(
+              padding: EdgeInsets.all(16),
               child: QuickAccessGrid(),
             ),
           ),
@@ -212,16 +230,27 @@ class _WideStorageAndShortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: const [
-          Expanded(flex: 5, child: StorageUsageCard()),
-          SizedBox(width: 16),
+        children: [
+          const Expanded(flex: 5, child: StorageUsageCard()),
+          const SizedBox(width: 16),
           Expanded(
             flex: 7,
             child: Card(
-              child: Padding(
+              elevation: 0,
+              margin: EdgeInsets.zero,
+              color: theme.colorScheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                  width: 1,
+                ),
+              ),
+              child: const Padding(
                 padding: EdgeInsets.all(20),
                 child: QuickAccessGrid(fillHeight: true),
               ),
