@@ -77,14 +77,6 @@ Level _parseLogLevel(String level) {
 }
 
 /// 迁移旧版上传/下载任务（SharedPreferences JSON -> drift SQLite）
-///
-/// 旧版本把任务列表序列化为 JSON 存在 SharedPreferences 中：
-/// - StorageKeys.uploadTasks: 上传任务 JSON
-/// - StorageKeys.downloadTasks: 下载任务 JSON
-///
-/// 新版本改用 drift + SQLite，启动时一次性把旧数据迁移到数据库，
-/// 迁移成功后清除旧 key，重复启动不会重复迁移。
-/// 任何异常都不阻塞启动。
 Future<void> _migrateLegacyTasks() async {
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -152,9 +144,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = _CloudreveDirectHttpOverrides();
 
-  // 初始化日志（必须最先，否则后续任何 AppLogger 调用都会触发 fallback Logger 导致文件输出失效）
+  // 初始化日志
   await AppLogger.init();
-  // 从持久化恢复日志级别
   final savedLevel = await StorageService.instance.getString(
     StorageKeys.logLevel,
   );
@@ -164,29 +155,22 @@ void main() async {
   }
   AppLogger.i("应用启动，日志系统就绪");
 
-  // 后台迁移旧版站点品牌缓存（base64 in prefs -> 文件系统），不阻塞启动
   unawaited(SiteBrandCacheService.instance.migrateAllLegacy());
 
   UploadForegroundService.initCommunicationPort();
 
   // 初始化 Flutter Rust Bridge
-  // 桌面端在启动时预加载同步核心；移动端按需在 SyncService 中懒加载。
-  // 这样 Android 不使用同步功能时不会提前加载 libsync_core.so，
-  // 也避免和同步页面里的初始化流程重复调用 FRB init。
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     try {
       await RustSyncApi.init();
       AppLogger.i("RustSyncApi 初始化成功");
     } catch (e) {
       AppLogger.e("RustSyncApi 初始化失败: $e");
-      // 初始化失败不阻塞应用启动，同步功能将不可用
     }
   } else {
     AppLogger.i("移动端同步核心按需初始化，启动阶段跳过 RustSyncApi 初始化");
   }
 
-  // 捕获 flutter_cache_manager 在 Windows 上删除缓存文件时的文件占用异常
-  // 该异常是后台异步抛出的，无法通过 try-catch 拦截，需绑定错误处理器静默忽略
   FlutterError.onError = (details) {
     final msg = details.exceptionAsString();
     if (msg.contains('PathAccessException') || msg.contains('errno = 32')) {
@@ -196,25 +180,20 @@ void main() async {
   };
   PlatformDispatcher.instance.onError = (error, stack) {
     if (error is PathAccessException) {
-      return true; // 已处理，不传播
+      return true;
     }
     return false;
   };
 
   // 桌面端初始化窗口管理和系统托盘
   if (Platform.isWindows || Platform.isLinux) {
-    // 实例化 FlutterSingleInstance 获取单实例句柄
     final singleInstance = FlutterSingleInstance();
     final addr = FlutterSingleInstance.address as InternetAddress;
-    // 检查是否是第一个实例
     final bool isFirstInstance = await singleInstance.isFirstInstance();
 
     if (!isFirstInstance) {
       AppLogger.i("程序已经在运行, 尝试唤醒...");
-      // 如果已经有实例在运行，通过focus回调发送消息给"第一个已启动的实例"
-      // 第一个实例的 listen 会收到一个字符串
       await singleInstance.focus({"action": "bring_to_front_showWindow"});
-      // 退出当前新启动的进程
       exit(0);
     }
     final String processName =
@@ -245,48 +224,27 @@ void main() async {
 
     await DesktopService.instance.initialize();
 
-    // 注册全局快捷键（F11 全屏切换），整个程序生命周期内有效
     GlobalShortcutsService.instance.init();
   }
 
-  // 初始化MediaKit
   MediaKit.ensureInitialized();
-
-  // 初始化服务器服务
   await ServerService.instance.init();
-
-  // 初始化API服务
   await ApiService.instance.init();
-
-  // 初始化缓存管理器
   await CacheManagerService.instance.initialize();
-
-  // 初始化头像缓存服务
   await AvatarCacheService.instance.init();
-
-  // Android 13+：请求通知权限，避免上传/下载进度通知无法显示。
   await AndroidCompatService.initialize();
 
-  // 初始化音频播放媒体会话（通知栏播放器：封面/歌名/上一首/下一首）。
-  // 该初始化改为 runApp 之后异步执行，避免服务绑定失败/超时阻塞启动导致黑屏。
   if (Platform.isAndroid || Platform.isIOS) {
     unawaited(_initAudioService());
   }
 
-  // 初始化上传前台服务配置（Android 后台上传通知）。
   await UploadForegroundService.initialize();
-
-  // 迁移旧版上传/下载任务（SharedPreferences JSON -> drift SQLite）
-  // 失败不阻塞启动；已迁移成功的 key 会被清除，重复启动不会重复迁移。
   await _migrateLegacyTasks();
 
-  // Android 15+ targetSdk 35/36 会默认 Edge-to-edge；这里显式开启，
-  // 并由各 Scaffold / SafeArea 处理系统栏避让。
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
-  // 设置横竖屏方向（仅移动端）
   if (Platform.isAndroid || Platform.isIOS) {
     await SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -294,7 +252,6 @@ void main() async {
     ]);
   }
 
-  // 设置状态栏样式
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -306,9 +263,6 @@ void main() async {
   runApp(const CloudreveApp());
 }
 
-/// 初始化音频播放媒体会话（通知栏播放器：封面/歌名/上一首/下一首）。
-/// 首帧后异步执行；失败仅降级通知栏功能，不影响应用启动。
-/// 不使用超时：避免慢速设备上服务绑定被误杀导致通知栏播放器不可用。
 Future<void> _initAudioService() async {
   try {
     await AudioService.init(
@@ -366,13 +320,36 @@ class AppView extends StatelessWidget {
       AppThemeMode.system => ThemeMode.system,
     };
 
+    // 定义全局默认的 AppBar 样式
+    // 1. 自动根据模式设置正确的状态栏图标颜色
+    // 2. 统一隐藏默认阴影，设置透明背景（页面内部会自动覆盖自定义颜色）
+    final lightAppBarTheme = AppBarTheme(
+      systemOverlayStyle: SystemUiOverlayStyle.dark,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: true,
+    );
+
+    final darkAppBarTheme = AppBarTheme(
+      systemOverlayStyle: SystemUiOverlayStyle.light,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: true,
+    );
+
     return OKToast(
       child: MaterialApp(
         title: AppConfig.appName,
         debugShowCheckedModeBanner: false,
         navigatorKey: AppUpdateService.navigatorKey,
-        theme: themeProvider.buildLightTheme(),
-        darkTheme: themeProvider.buildDarkTheme(),
+        theme: themeProvider.buildLightTheme().copyWith(
+          appBarTheme: lightAppBarTheme,
+        ),
+        darkTheme: themeProvider.buildDarkTheme().copyWith(
+          appBarTheme: darkAppBarTheme,
+        ),
         themeMode: flutterThemeMode,
         onGenerateRoute: AppRouter.generateRoute,
         initialRoute: RouteNames.splash,
@@ -407,11 +384,9 @@ class AppView extends StatelessWidget {
                 child: currentWidget,
               ),
             );
-            // 添加全局错误处理
             currentWidget = FilterQualityWidget(child: currentWidget);
           }
-          // 添加全局错误处理。Android 端外层包裹 WithForegroundTask，
-          // 让 flutter_foreground_task 能正确接收通知点击和前台服务事件。
+          
           final wrapped = Platform.isAndroid
               ? WithForegroundTask(child: ErrorHandler(child: currentWidget))
               : ErrorHandler(child: currentWidget);
@@ -438,9 +413,7 @@ class AppView extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 wrapped,
-                // 全局音乐悬浮播放球（退出播放页后继续播放）
                 const MiniMusicPlayerOverlay(),
-                // 全局视频小屏播放窗
                 const MiniVideoWindow(),
               ],
             ),
@@ -451,8 +424,6 @@ class AppView extends StatelessWidget {
   }
 }
 
-// 定义一个简单的包装类，确保子组件在绘制时使用高画质滤镜走抗锯齿逻辑
-// ImageFiltered 会强制渲染引擎进行重绘计算，解决 Windows 上部分 UI 边缘生硬的问题
 class FilterQualityWidget extends StatelessWidget {
   final Widget child;
   const FilterQualityWidget({super.key, required this.child});
@@ -460,14 +431,12 @@ class FilterQualityWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ImageFiltered(
-      // 在 Windows 上，此滤镜能强制 Skia 引擎重新计算像素边缘
       imageFilter: ColorFilter.mode(Colors.transparent, BlendMode.multiply),
       child: child,
     );
   }
 }
 
-/// 全局错误处理器
 class ErrorHandler extends StatelessWidget {
   final Widget child;
 
@@ -477,18 +446,14 @@ class ErrorHandler extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<AuthProvider>(
       builder: (context, authProvider, child) {
-        // 检查是否有待处理的登录过期错误
         if (authProvider.hasRefreshTokenExpired) {
           WidgetsBinding.instance.addPostFrameCallback((_) async {
             final navigator = Navigator.of(context);
-
             ToastHelper.failure('登录已过期，请重新登录');
-
             navigator.pushNamedAndRemoveUntil(
               RouteNames.login,
               (route) => false,
             );
-
             authProvider.clearRefreshTokenExpired();
           });
         }
