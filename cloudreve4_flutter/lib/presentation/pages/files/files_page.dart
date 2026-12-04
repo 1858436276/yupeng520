@@ -525,7 +525,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
             ? null
             : Padding(
                 padding: EdgeInsets.only(
-                  bottom: MediaQuery.paddingOf(context).bottom + 16,
+                  bottom: MediaQuery.paddingOf(context).bottom + 6,
                 ),
                 child: _buildSpeedDialFAB(),
               ),
