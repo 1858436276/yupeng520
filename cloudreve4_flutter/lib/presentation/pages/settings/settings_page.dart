@@ -17,7 +17,9 @@ import 'credit_history_page.dart';
 import 'quick_access_settings_page.dart';
 import '../../../router/app_router.dart';
 import 'package:cloudreve4_flutter/mkw_packager/generated/update_config.dart' as mkw_update;
-import 'about_page.dart'; // 根据你的实际相对路径调整
+import 'about_page.dart'; 
+import 'storage_packs_page.dart';
+
 
 /// 设置主页
 class SettingsPage extends StatefulWidget {
@@ -181,14 +183,21 @@ class _SettingsPageState extends State<SettingsPage> {
         ));
       }
       if (hasStoragePacks) {
-        children.add(ListTile(
-          leading: const Icon(Icons.inventory_2_outlined),
-          title: Text('存储包 (${settings.storagePacks.length})'),
-          subtitle: Text(_storagePackSummary(settings.storagePacks)),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => _showStoragePacks(context, settings.storagePacks),
-        ));
-      }
+  final totalSize =
+      settings.storagePacks.fold<int>(0, (sum, p) => sum + p.size);
+  children.add(ListTile(
+    leading: const Icon(Icons.inventory_2_outlined),
+    title: const Text('存储包'),
+    subtitle: Text(
+      '${_formatBytes(totalSize)} · ${settings.storagePacks.length} 个',
+    ),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => _navigateTo(
+      context,
+      StoragePacksPage(packs: settings.storagePacks),
+    ),
+  ));
+  }
       children.add(ListTile(
         leading: const Icon(Icons.account_balance_wallet_outlined),
         title: const Text('积分'),
