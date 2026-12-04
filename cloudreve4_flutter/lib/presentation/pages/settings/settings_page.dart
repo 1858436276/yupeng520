@@ -17,9 +17,8 @@ import 'credit_history_page.dart';
 import 'quick_access_settings_page.dart';
 import '../../../router/app_router.dart';
 import 'package:cloudreve4_flutter/mkw_packager/generated/update_config.dart' as mkw_update;
-import 'about_page.dart'; 
+import 'about_page.dart';
 import 'storage_packs_page.dart';
-
 
 /// 设置主页
 class SettingsPage extends StatefulWidget {
@@ -132,34 +131,39 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: '自定义概览页快捷目录',
                   onTap: () => _navigateTo(context, const QuickAccessSettingsPage()),
                 ),
-                if (mkw_update.mkwShowUpdateEntry) _SettingsTile(
-                  icon: Icons.folder_outlined,
-                  title: '文件偏好',
-                  subtitle: '版本保留、视图同步、分享可见性',
-                  onTap: () => _navigateTo(context, const FilePreferencesPage()),
-                ),
-                if (mkw_update.mkwShowUpdateEntry) _SettingsTile(
-                  icon: Icons.tune,
-                  title: '应用设置',
-                  subtitle: '缓存、主题、语言',
-                  onTap: () => _navigateTo(context, const AppSettingsPage()),
-                ),
+                if (mkw_update.mkwShowUpdateEntry)
+                  _SettingsTile(
+                    icon: Icons.folder_outlined,
+                    title: '文件偏好',
+                    subtitle: '版本保留、视图同步、分享可见性',
+                    onTap: () => _navigateTo(context, const FilePreferencesPage()),
+                  ),
+                if (mkw_update.mkwShowUpdateEntry)
+                  _SettingsTile(
+                    icon: Icons.tune,
+                    title: '应用设置',
+                    subtitle: '缓存、主题、语言',
+                    onTap: () => _navigateTo(context, const AppSettingsPage()),
+                  ),
               ],
             ),
             // Pro 功能区域（有数据时才显示）
             if (settings != null) ..._buildProSections(context, settings),
             _buildSection(
-  title: '关于',
-  children: [
-    ListTile(
-      leading: Icon(Icons.info_outline, color: theme.colorScheme.primary),
-      title: const Text('关于小白云盘', style: TextStyle(fontWeight: FontWeight.w500)),
-      subtitle: Text('版本 $_appVersion'),
-      trailing: const Icon(Icons.chevron_right, color: Colors.grey),
-      onTap: () => _navigateTo(context, const AboutPage()),
-    ),
-  ],
-   ),
+              title: '关于',
+              children: [
+                ListTile(
+                  leading: Icon(Icons.info_outline, color: theme.colorScheme.primary),
+                  title: const Text('关于小白云盘', style: TextStyle(fontWeight: FontWeight.w500)),
+                  subtitle: Text('版本 $_appVersion'),
+                  trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                  onTap: () => _navigateTo(context, const AboutPage()),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -171,6 +175,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     if (hasStoragePacks || hasMembership || settings.credit >= 0) {
       final children = <Widget>[];
+
       if (hasMembership) {
         children.add(ListTile(
           leading: const Icon(Icons.workspace_premium_outlined),
@@ -182,22 +187,24 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ));
       }
+
       if (hasStoragePacks) {
-  final totalSize =
-      settings.storagePacks.fold<int>(0, (sum, p) => sum + p.size);
-  children.add(ListTile(
-    leading: const Icon(Icons.inventory_2_outlined),
-    title: const Text('存储包'),
-    subtitle: Text(
-      '${_formatBytes(totalSize)} · ${settings.storagePacks.length} 个',
-    ),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () => _navigateTo(
-      context,
-      StoragePacksPage(packs: settings.storagePacks),
-    ),
-  ));
-  }
+        final totalSize =
+            settings.storagePacks.fold<int>(0, (sum, p) => sum + p.size);
+        children.add(ListTile(
+          leading: const Icon(Icons.inventory_2_outlined),
+          title: const Text('存储包'),
+          subtitle: Text(
+            '${_formatBytes(totalSize)} · ${settings.storagePacks.length} 个',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _navigateTo(
+            context,
+            StoragePacksPage(packs: settings.storagePacks),
+          ),
+        ));
+      }
+
       children.add(ListTile(
         leading: const Icon(Icons.account_balance_wallet_outlined),
         title: const Text('积分'),
@@ -205,8 +212,10 @@ class _SettingsPageState extends State<SettingsPage> {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _navigateTo(context, CreditHistoryPage(currentCredit: settings.credit)),
       ));
+
       sections.add(_buildSection(title: 'Pro 功能', children: children));
     }
+
     return sections;
   }
 
@@ -472,9 +481,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
-
     if (confirmed != true || !mounted) return;
-
     try {
       await UserSettingService.instance.updateUserSetting(groupExpires: true);
       if (!context.mounted) return;
@@ -515,7 +522,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
-
     if (confirmed == true && mounted) {
       await auth.logout();
       if (!context.mounted) return;
