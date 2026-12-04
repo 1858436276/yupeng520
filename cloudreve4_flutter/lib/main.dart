@@ -321,8 +321,6 @@ class AppView extends StatelessWidget {
     };
 
     // 定义全局默认的 AppBar 样式
-    // 1. 自动根据模式设置正确的状态栏图标颜色
-    // 2. 统一隐藏默认阴影，设置透明背景（页面内部会自动覆盖自定义颜色）
     final lightAppBarTheme = AppBarTheme(
       systemOverlayStyle: SystemUiOverlayStyle.dark,
       backgroundColor: Colors.transparent,
@@ -391,16 +389,17 @@ class AppView extends StatelessWidget {
               ? WithForegroundTask(child: ErrorHandler(child: currentWidget))
               : ErrorHandler(child: currentWidget);
 
-          // 修复系统导航栏黑边问题
-          final systemNavColor = themeProvider.isDark
-              ? const Color(0xFF1E1E1E) // 深色模式下的底色
-              : const Color(0xFFF8F9FA); // 浅色模式下的底色（根据你的主题调整，通常用 surface）
-              
+          // 修复：强制获取当前主题的表面色作为系统导航栏背景，彻底解决黑边问题
+          final currentTheme = themeProvider.isDark 
+              ? themeProvider.buildDarkTheme() 
+              : themeProvider.buildLightTheme();
+          final systemNavColor = currentTheme.colorScheme.surface;
+
           final overlayStyle = SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
-            systemNavigationBarColor: systemNavColor, // 强制指定颜色
+            systemNavigationBarColor: systemNavColor, // 使用纯色背景，不再用透明
             systemStatusBarContrastEnforced: false,
-            systemNavigationBarContrastEnforced: false, // 禁用系统强制加对比度黑边
+            systemNavigationBarContrastEnforced: false, // 禁用系统强制对比度黑线
             statusBarIconBrightness: themeProvider.isDark
                 ? Brightness.light
                 : Brightness.dark,
@@ -410,7 +409,7 @@ class AppView extends StatelessWidget {
             systemNavigationBarIconBrightness: themeProvider.isDark
                 ? Brightness.light
                 : Brightness.dark,
-            systemNavigationBarDividerColor: Colors.transparent, // 去除分割线
+            systemNavigationBarDividerColor: Colors.transparent,
           );
 
           return AnnotatedRegion<SystemUiOverlayStyle>(
