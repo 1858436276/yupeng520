@@ -1,422 +1,987 @@
 import 'dart:io';
 
-import 'package:cross_file/cross_file.dart';
+import 'package:cloudreve4_flutter/presentation/providers/admin_provider.dart';
+import 'package:cloudreve4_flutter/presentation/providers/auth_provider.dart';
+import 'package:cloudreve4_flutter/presentation/providers/download_manager_provider.dart';
+import 'package:cloudreve4_flutter/presentation/providers/file_manager_provider.dart';
+import 'package:cloudreve4_flutter/presentation/providers/navigation_provider.dart';
+import 'package:cloudreve4_flutter/presentation/providers/sync_provider.dart';
+import 'package:cloudreve4_flutter/presentation/providers/upload_manager_provider.dart';
+import 'package:cloudreve4_flutter/presentation/providers/user_setting_provider.dart';
+
+import 'package:cloudreve4_flutter/data/models/download_task_model.dart';
 import 'package:cloudreve4_flutter/data/models/file_model.dart';
-import 'package:cloudreve4_flutter/services/download_service.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/file_operation_dialogs.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/file_menu_helper.dart' show fileMenuBottomBoundaryKey;
+import 'package:cloudreve4_flutter/presentation/widgets/selection_toolbar.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/toast_helper.dart';
 import 'package:cloudreve4_flutter/services/file_service.dart';
-import 'package:cloudreve4_flutter/services/storage_service.dart';
-import 'package:cloudreve4_flutter/services/upload_service.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
-import '../../../core/utils/file_utils.dart';
-import '../../../core/constants/sort_options.dart';
-import '../../../core/constants/storage_keys.dart';
-import '../../../core/exceptions/app_exception.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/announcement_dialog.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/gesture_handler_mixin.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/share_clipboard_watcher.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/user_avatar.dart';
+import 'package:cloudreve4_flutter/services/announcement_service.dart';
+import 'package:cloudreve4_flutter/services/dialog_queue_service.dart';
+import 'package:cloudreve4_flutter/services/app_update_service.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/app_update_dialog.dart';
+import 'package:cloudreve4_flutter/services/floating_upload_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../providers/file_manager_provider.dart';
-import '../../providers/download_manager_provider.dart';
-import '../../../data/models/download_task_model.dart';
-import '../../providers/upload_manager_provider.dart';
-import '../../providers/navigation_provider.dart';
-import '../../widgets/file_list_item.dart';
-import '../../widgets/file_grid_item.dart';
-import '../../widgets/file_list_header.dart';
-import '../../widgets/file_breadcrumb.dart';
-import '../../widgets/empty_folder_view.dart';
-import '../../widgets/upload_dialog.dart';
-import '../../widgets/file_operation_dialogs.dart';
-import '../../widgets/file_info_dialog.dart';
-import '../../widgets/pdf_action_menu.dart';
-import '../../widgets/search_dialog.dart';
-import '../../widgets/text_action_menu.dart';
-import '../../widgets/toast_helper.dart';
+
+// 核心路由和页面
 import '../../../router/app_router.dart';
-import '../../../core/utils/file_type_utils.dart';
-import '../../../core/utils/date_utils.dart' as app_date_utils;
-import 'widgets/file_drop_target.dart';
-import 'widgets/speed_dial_fab.dart';
-import 'widgets/desktop_summary_panel.dart';
-import 'widgets/desktop_action_buttons.dart';
+import '../files/files_page.dart';
+import '../overview/overview_page.dart';
+import '../sync/sync_page.dart';
+import '../tasks/tasks_page.dart';
+import '../store/store_page.dart';
+import '../profile/profile_page.dart';
 
-// ---------------------------------------------------------------------------
-// Desktop category tab definition
-// ---------------------------------------------------------------------------
+import 'package:cloudreve4_flutter/mkw_packager/generated/update_config.dart' as mkw_update;
 
-class _DesktopCategoryTab {
-  final int index;
-  final String label;
-  /// null = all, 'recent', 'document', 'image', 'video', 'audio',
-  /// 'transferred', 'shares', 'recycle'
-  final String? key;
-  /// Whether this tab navigates away rather than filtering
-  final bool isNavigation;
+/// 桌面端侧边栏入场动画：从左侧滑入 + 淡入
+class _DesktopSidebarIntro extends StatefulWidget {
+  final Widget child;
+  final bool skipAnimation;
 
-  const _DesktopCategoryTab(
-    this.index,
-    this.label,
-    this.key, {
-    this.isNavigation = false,
-  });
-}
-
-const _desktopCategories = <_DesktopCategoryTab>[
-  _DesktopCategoryTab(0, '全部', null),
-  _DesktopCategoryTab(1, '最近', 'recent'),
-  _DesktopCategoryTab(2, '文档', 'document'),
-  _DesktopCategoryTab(3, '图片', 'image'),
-  _DesktopCategoryTab(4, '视频', 'video'),
-  _DesktopCategoryTab(5, '音频', 'audio'),
-  _DesktopCategoryTab(6, '转存', 'transferred'),
-  _DesktopCategoryTab(7, '我的分享', 'shares', isNavigation: true),
-  _DesktopCategoryTab(8, '回收站', 'recycle', isNavigation: true),
-];
-
-class FilesPage extends StatefulWidget {
-  const FilesPage({super.key});
+  const _DesktopSidebarIntro({required this.child, this.skipAnimation = false});
 
   @override
-  State<FilesPage> createState() => _FilesPageState();
+  State<_DesktopSidebarIntro> createState() => _DesktopSidebarIntroState();
 }
 
-class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
-  bool _isFirstLoad = true;
-  FileModel? _infoFile;
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final GlobalKey<SpeedDialFabState> _fabKey = GlobalKey<SpeedDialFabState>();
-  final ScrollController _scrollController = ScrollController();
-  final ScrollController _breadcrumbController = ScrollController();
-  Object? _lastViewportFillToken;
-
-  Offset? _swipeStartPos;
-  DateTime? _swipeStartTime;
-
-  int _desktopCategoryIndex = 0;
-
-  bool _isSummaryCollapsed = false;
-  bool _isAutoScrollingToHighlight = false;
-
-  String? _lastListAutoScrollHighlightPath;
-  String? _lastGridAutoScrollHighlightPath;
-
-  int _explicitFolderDropSerial = 0;
-
-  late final AnimationController _tabUnderlineController;
+class _DesktopSidebarIntroState extends State<_DesktopSidebarIntro> {
+  bool _visible = false;
 
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScrollForPagination);
-    _scrollController.addListener(_onScrollForSummaryCollapse);
-    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+    if (widget.skipAnimation) {
+      _visible = true;
+    } else {
+      Future.delayed(const Duration(milliseconds: 40), () {
+        if (mounted) setState(() => _visible = true);
+      });
+    }
+  }
 
-    _tabUnderlineController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedOpacity(
+      opacity: _visible ? 1 : 0,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+      child: AnimatedSlide(
+        offset: _visible ? Offset.zero : const Offset(-0.72, 0),
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+        child: widget.child,
+      ),
     );
+  }
+}
 
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (mounted) {
-        final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-        fileManager.restoreViewType();
-        fileManager.restoreSortOption();
-        if (_isFirstLoad) {
-          fileManager.loadFiles();
-          fileManager.loadTransferredFiles();
-          _isFirstLoad = false;
-        }
-        final downloadManager = Provider.of<DownloadManagerProvider>(context, listen: false);
-        downloadManager.initialize();
-      }
-    });
+/// NavigationRail 图标交错入场动画：缩放弹入 + 淡入
+class _RailIconIntro extends StatefulWidget {
+  final Widget child;
+  final int order;
+  final bool skipAnimation;
 
-    UploadService.instance.onUploadCompleted = (targetPath, fileName) {
-      if (!mounted) return;
-      final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-      final normalizedCurrent = FileUtils.toCloudreveUri(fileManager.currentPath);
-      if (targetPath == normalizedCurrent) {
-        final fileUri = targetPath.endsWith('/')
-            ? '$targetPath$fileName'
-            : '$targetPath/$fileName';
-        unawaited(fileManager.addFileByUri(fileUri));
-      }
-    };
+  const _RailIconIntro({
+    required this.child,
+    required this.order,
+    this.skipAnimation = false,
+  });
+
+  @override
+  State<_RailIconIntro> createState() => _RailIconIntroState();
+}
+
+class _RailIconIntroState extends State<_RailIconIntro> {
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.skipAnimation) {
+      _visible = true;
+    } else {
+      final delay = Duration(milliseconds: 250 + widget.order * 58);
+      Future.delayed(delay, () {
+        if (mounted) setState(() => _visible = true);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _visible ? 1.0 : 0.18,
+      duration: const Duration(milliseconds: 560),
+      curve: Curves.elasticOut,
+      child: AnimatedOpacity(
+        opacity: _visible ? 1 : 0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _ShellPageSlot extends StatefulWidget {
+  final Widget child;
+
+  const _ShellPageSlot({required this.child});
+
+  @override
+  State<_ShellPageSlot> createState() => _ShellPageSlotState();
+}
+
+class _ShellPageSlotState extends State<_ShellPageSlot>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
+/// Tab 切换过渡动画
+class _TabSwitchTransition extends StatefulWidget {
+  final int index;
+  final Widget child;
+
+  const _TabSwitchTransition({required this.index, required this.child});
+
+  @override
+  State<_TabSwitchTransition> createState() => _TabSwitchTransitionState();
+}
+
+class _TabSwitchTransitionState extends State<_TabSwitchTransition>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _fade;
+  late Animation<Offset> _slide;
+  int _lastIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastIndex = widget.index;
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+      value: 1.0,
+    );
+    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _slide = Tween<Offset>(
+      begin: const Offset(0.04, 0),
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+  }
+
+  @override
+  void didUpdateWidget(covariant _TabSwitchTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != oldWidget.index) {
+      final delta = widget.index - _lastIndex;
+      _lastIndex = widget.index;
+      _slide = Tween<Offset>(
+        begin: Offset(delta >= 0 ? 0.04 : -0.04, 0),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+      _controller
+        ..value = 0
+        ..forward();
+    }
   }
 
   @override
   void dispose() {
-    _scrollController.removeListener(_onScrollForPagination);
-    _scrollController.removeListener(_onScrollForSummaryCollapse);
-    _scrollController.dispose();
-    _breadcrumbController.dispose();
-    _tabUnderlineController.dispose();
-    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
-    UploadService.instance.onUploadCompleted = null;
+    _controller.dispose();
     super.dispose();
   }
 
-  void _onScrollForPagination() {
-    if (!_scrollController.hasClients) return;
-    final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-    _maybeLoadMoreFromMetrics(fileManager, _scrollController.position);
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _fade,
+      child: SlideTransition(position: _slide, child: widget.child),
+    );
+  }
+}
+
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerProviderStateMixin {
+  final Set<int> _visitedPageIndexes = <int>{0};
+  late AnimationController _syncSpinController;
+  String? _lastUserId;
+  bool _cachedShowSyncTab = false;
+  bool _showIntroAnimation = true;
+
+  static bool _shouldShowSyncTab(double screenWidth) {
+    if (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS) {
+      return true;
+    }
+    return screenWidth >= 800;
   }
 
-  void _maybeLoadMoreFromMetrics(
-    FileManagerProvider fileManager,
-    ScrollMetrics metrics,
-  ) {
-    if (!fileManager.hasMore ||
-        fileManager.isLoadingMore ||
-        fileManager.isLoading ||
-        metrics.axis != Axis.vertical) {
-      return;
-    }
-
-    if (metrics.pixels >= metrics.maxScrollExtent - 480) {
-      fileManager.loadMoreFiles();
-    }
+  double _bottomSystemPadding(BuildContext context) {
+    final media = MediaQuery.of(context);
+    if (media.viewPadding.bottom > 0) return media.viewPadding.bottom;
+    return media.systemGestureInsets.bottom > 0 ? 8.0 : 0.0;
   }
 
-  bool _handleFileScrollNotification(
-    ScrollNotification notification,
-    FileManagerProvider fileManager,
-  ) {
-    _maybeLoadMoreFromMetrics(fileManager, notification.metrics);
-    return _fabKey.currentState?.onScrollNotification(notification) ?? false;
+  double _getMobileBottomBarHeight(BuildContext context) {
+    final bottomSafePadding = _bottomSystemPadding(context);
+    return 64.0 + 8.0 + bottomSafePadding; 
   }
 
-  void _scheduleLoadMoreIfViewportNotFilled(FileManagerProvider fileManager) {
-    final fillKey = fileManager.useOffsetPagination
-        ? fileManager.currentPage
-        : fileManager.nextPageToken;
-    if (fillKey == null ||
-        fillKey == _lastViewportFillToken ||
-        fileManager.isLoading ||
-        fileManager.isLoadingMore) {
-      return;
-    }
+  List<Widget> _pages(bool showSyncTab) => showSyncTab
+      ? [const OverviewPage(), const FilesPage(), const TasksPage(), const StorePage(), const SyncPage(), const ProfilePage()]
+      : [const OverviewPage(), const FilesPage(), const TasksPage(), const StorePage(), const ProfilePage()];
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSpinController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    );
+
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _showIntroAnimation = false);
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      if (!fileManager.hasMore ||
-          fileManager.isLoading ||
-          fileManager.isLoadingMore ||
-          (fileManager.useOffsetPagination
-              ? fileManager.currentPage != fillKey
-              : fileManager.nextPageToken != fillKey)) {
-        return;
-      }
-
-      final position = _scrollController.position;
-      if (position.maxScrollExtent <= 48 ||
-          position.pixels >= position.maxScrollExtent - 480) {
-        _lastViewportFillToken = fillKey;
-        fileManager.loadMoreFiles();
-      }
+      _showPostLoginAnnouncement();
+      _checkAppUpdate();
+      _lastUserId = context.read<AuthProvider>().user?.id;
     });
   }
 
-  double _mobileFileListBottomPadding(
+  @override
+  void dispose() {
+    _syncSpinController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkAppUpdate() async {
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.windows) {
+      return;
+    }
+
+    try {
+      if (!mkw_update.mkwOnlineUpdateEnabled || !mkw_update.mkwAutoUpdateEnabled) return;
+      final result = await AppUpdateService.instance.check();
+      final update = result.update;
+      if (!mounted || update == null) return;
+
+      if (update.updateSource == AppUpdateSource.github) {
+        await DialogQueueService.instance.enqueue<void>(() async {
+          if (!mounted) return;
+          await AppUpdateDialog.show(
+            context,
+            update: update,
+            currentVersion: result.currentVersion,
+            currentBuild: result.currentBuild,
+          );
+        });
+        return;
+      }
+
+      final packagePath = await AppUpdateService.instance.downloadPackage(update);
+      if (!mounted) return;
+
+      await DialogQueueService.instance.enqueue<void>(() async {
+        if (!mounted) return;
+
+        await AppUpdateDialog.show(
+          context,
+          update: update,
+          currentVersion: result.currentVersion,
+          currentBuild: result.currentBuild,
+          preDownloadedPath: packagePath,
+        );
+
+      });
+    } catch (_) {}
+  }
+
+  void _handleTabSelected(int index) {
+    final nav = Provider.of<NavigationProvider>(context, listen: false);
+    nav.setIndex(index);
+
+    final userSetting = Provider.of<UserSettingProvider>(context, listen: false);
+    if (index == 0 || index == _pages(_cachedShowSyncTab).length - 1) {
+      userSetting.loadCapacity();
+    }
+  }
+
+  void _checkUserChange() {
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final currentUserId = auth.user?.id;
+    if (_lastUserId != null && currentUserId != _lastUserId) {
+      _lastUserId = currentUserId;
+      Future.microtask(() {
+        if (mounted) _resetProvidersOnUserChange();
+      });
+    } else if (_lastUserId == null && currentUserId != null) {
+      _lastUserId = currentUserId;
+    }
+  }
+
+  void _resetProvidersOnUserChange() {
+    final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
+    final userSetting = Provider.of<UserSettingProvider>(context, listen: false);
+    final admin = Provider.of<AdminProvider>(context, listen: false);
+    final sync = Provider.of<SyncProvider>(context, listen: false);
+
+    fileManager.clearFiles();
+    userSetting.clear();
+    admin.clear();
+
+    if (sync.engineInitialized) {
+      sync.resetSync();
+    }
+
+    final nav = Provider.of<NavigationProvider>(context, listen: false);
+    nav.setIndex(0);
+    userSetting.loadCapacity();
+  }
+
+  Future<void> _showPostLoginAnnouncement() async {
+    final authProvider = context.read<AuthProvider>();
+    if (!authProvider.isAuthenticated) return;
+
+    try {
+      final service = AnnouncementService.instance;
+      final announcement = await service.getChangedSiteNotice();
+      if (!mounted || announcement == null) return;
+
+      await DialogQueueService.instance.enqueue<void>(() async {
+        if (!mounted) return;
+
+        await AnnouncementDialog.show(
+          context,
+          title: announcement.title,
+          html: announcement.html,
+          baseUrl: announcement.baseUrl,
+        );
+
+        await service.markDismissed(announcement);
+      });
+    } catch (_) {}
+  }
+
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 1000;
+    _cachedShowSyncTab = _shouldShowSyncTab(screenWidth);
+
+    final overlayStyle = Theme.of(context).brightness == Brightness.dark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (!didPop) {
+            final navProvider = Provider.of<NavigationProvider>(context, listen: false);
+            final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
+
+            if (navProvider.currentIndex == 1 && fileManager.currentPath != '/') {
+              await fileManager.goBack();
+            } else if (navProvider.currentIndex != 0 && navProvider.currentIndex != 1) {
+              navProvider.setIndex(0);
+            } else {
+              await checkExitApp(context);
+            }
+          }
+        },
+        child: FloatingUploadBridge(
+          child: ShareClipboardWatcher(
+            child: Consumer2<AuthProvider, NavigationProvider>(
+              builder: (context, auth, navProvider, _) {
+                _checkUserChange();
+                if (isDesktop) {
+                  return _buildDesktopLayout(context, navProvider);
+                }
+                return _buildMobileLayout(context, navProvider);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPageContent(BuildContext context, int currentIndex) {
+    _visitedPageIndexes.add(currentIndex);
+    final pages = _pages(_cachedShowSyncTab);
+
+    return RepaintBoundary(
+      child: _TabSwitchTransition(
+        index: currentIndex,
+        child: IndexedStack(
+          index: currentIndex,
+          children: List.generate(pages.length, (index) {
+            if (!_visitedPageIndexes.contains(index)) {
+              return const SizedBox.shrink();
+            }
+            return _ShellPageSlot(child: pages[index]);
+          }),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSyncIcon({required bool isSelected, required double size}) {
+    return Consumer<SyncProvider>(
+      builder: (context, sync, _) {
+        final hasWorkers = sync.activeWorkerCount > 0;
+
+        if (hasWorkers && !_syncSpinController.isAnimating) {
+          _syncSpinController.repeat();
+        } else if (!hasWorkers && _syncSpinController.isAnimating) {
+          _syncSpinController.stop();
+          _syncSpinController.value = 0;
+        }
+
+        final icon = Icon(
+          LucideIcons.refreshCw,
+          size: size,
+          weight: isSelected ? 700 : 400,
+        );
+
+        if (hasWorkers) {
+          return ListenableBuilder(
+            listenable: _syncSpinController,
+            builder: (context, child) {
+              return Transform.rotate(
+                angle: _syncSpinController.value * 2 * 3.14159265,
+                child: child,
+              );
+            },
+            child: icon,
+          );
+        }
+        return icon;
+      },
+    );
+  }
+
+  Widget _buildMobileLayout(BuildContext context, NavigationProvider navProvider) {
+    final mediaQuery = MediaQuery.of(context);
+    final bottomBarHeight = _getMobileBottomBarHeight(context);
+    
+    final isKeyboardVisible = mediaQuery.viewInsets.bottom > 0;
+    final extraBottomPadding = isKeyboardVisible ? 0.0 : (bottomBarHeight + 8.0);
+
+    return Scaffold(
+      extendBody: true,
+      body: MediaQuery(
+        data: mediaQuery.copyWith(
+          padding: mediaQuery.padding.copyWith(bottom: extraBottomPadding),
+          viewPadding: mediaQuery.viewPadding.copyWith(bottom: extraBottomPadding),
+        ),
+        child: _buildPageContent(context, navProvider.currentIndex),
+      ),
+      bottomNavigationBar: _buildMobileBottomNavigation(context, navProvider),
+    );
+  }
+
+  Widget _buildMobileBottomNavigation(
+    BuildContext context,
+    NavigationProvider navProvider,
+  ) {
+    final theme = Theme.of(context);
+    final bottomBarHeight = _getMobileBottomBarHeight(context);
+    final bottomSafePadding = _bottomSystemPadding(context);
+
+    return Container(
+      key: fileMenuBottomBoundaryKey,
+      height: bottomBarHeight,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: bottomSafePadding + 8.0, 
+            child: ColoredBox(
+              color: theme.colorScheme.surface,
+            ),
+          ),
+          
+          Positioned.fill(
+            child: Consumer<FileManagerProvider>(
+              builder: (context, fileManager, _) {
+                final showFileSelectionActions =
+                    navProvider.currentIndex == 1 && fileManager.hasSelection;
+
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 420),
+                  reverseDuration: const Duration(milliseconds: 360),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (currentChild, previousChildren) {
+                    return Stack(
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        ...previousChildren,
+                        ?currentChild,
+                      ],
+                    );
+                  },
+                  transitionBuilder: (child, animation) {
+                    final curved = CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeOutCubic,
+                      reverseCurve: Curves.easeInCubic,
+                    );
+
+                    return FadeTransition(
+                      opacity: curved,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.18),
+                          end: Offset.zero,
+                        ).animate(curved),
+                        child: ScaleTransition(
+                          scale: Tween<double>(begin: 0.99, end: 1).animate(curved),
+                          alignment: Alignment.bottomCenter,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: showFileSelectionActions
+                      ? KeyedSubtree(
+                          key: const ValueKey('mobile-file-selection-actions'),
+                          child: _buildMobileFileSelectionNavigationBar(
+                            context,
+                            fileManager,
+                          ),
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey('mobile-main-navigation'),
+                          child: _buildMobileMainNavigationBar(context, navProvider),
+                        ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileMainNavigationBar(
+    BuildContext context,
+    NavigationProvider navProvider,
+  ) {
+    final theme = Theme.of(context);
+    final bottomSafePadding = _bottomSystemPadding(context);
+
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final isSmallScreen = screenHeight < 700;
+    final iconSize = isSmallScreen ? 22.0 : 24.0;
+    final labelSize = isSmallScreen ? 10.0 : 11.0;
+
+    const horizontalMargin = 16.0;
+    final bottomMargin = 8.0 + bottomSafePadding;
+    const innerBarHeight = 64.0;
+
+    return Container(
+      margin: EdgeInsets.only(
+        left: horizontalMargin,
+        right: horizontalMargin,
+        bottom: bottomMargin,
+      ),
+      height: innerBarHeight,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(32),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+          width: 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(32),
+        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
+          builder: (context, uploadManager, downloadManager, _) {
+            final activeCount =
+                uploadManager.activeCount + downloadManager.downloadingCount;
+            final badgeLabel = activeCount > 99 ? '99+' : '$activeCount';
+
+            final tabs = <Widget>[
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 0,
+                label: '概览',
+                icon: const Icon(LucideIcons.layoutDashboard),
+                selectedIcon: const Icon(LucideIcons.layoutDashboard, weight: 700),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(0),
+              ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 1,
+                label: '文件',
+                icon: const Icon(LucideIcons.folder),
+                selectedIcon: const Icon(LucideIcons.folder, weight: 700),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(1),
+              ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 2,
+                label: '任务',
+                icon: Badge(
+                  isLabelVisible: activeCount > 0,
+                  label: Text(badgeLabel),
+                  child: const Icon(LucideIcons.listChecks),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: activeCount > 0,
+                  label: Text(badgeLabel),
+                  child: const Icon(LucideIcons.listChecks, weight: 700),
+                ),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(2),
+              ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex == 3,
+                label: '商店',
+                icon: const Icon(Icons.storefront_outlined),
+                selectedIcon: const Icon(Icons.storefront),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () => _handleTabSelected(3),
+              ),
+              if (_cachedShowSyncTab)
+                _buildMobileNavItem(
+                  context: context,
+                  selected: navProvider.currentIndex == 4,
+                  label: '同步',
+                  icon: Consumer<SyncProvider>(
+                    builder: (context, sync, _) {
+                      final count = sync.activeWorkerCount;
+                      return Badge(
+                        isLabelVisible: count > 0,
+                        label: Text(count > 99 ? '99+' : '$count'),
+                        child: _buildSyncIcon(isSelected: false, size: iconSize),
+                      );
+                    },
+                  ),
+                  selectedIcon: Consumer<SyncProvider>(
+                    builder: (context, sync, _) {
+                      final count = sync.activeWorkerCount;
+                      return Badge(
+                        isLabelVisible: count > 0,
+                        label: Text(count > 99 ? '99+' : '$count'),
+                        child: _buildSyncIcon(isSelected: true, size: iconSize),
+                      );
+                    },
+                  ),
+                  iconSize: iconSize,
+                  labelSize: labelSize,
+                  onTap: () => _handleTabSelected(4),
+                ),
+              _buildMobileNavItem(
+                context: context,
+                selected: navProvider.currentIndex ==
+                    _pages(_cachedShowSyncTab).length - 1,
+                label: '我的',
+                icon: const Icon(LucideIcons.user),
+                selectedIcon: const Icon(LucideIcons.user, weight: 700),
+                iconSize: iconSize,
+                labelSize: labelSize,
+                onTap: () =>
+                    _handleTabSelected(_pages(_cachedShowSyncTab).length - 1),
+              ),
+            ];
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: tabs,
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileNavItem({
+    required BuildContext context,
+    required bool selected,
+    required String label,
+    required Widget icon,
+    required Widget selectedIcon,
+    required double iconSize,
+    required double labelSize,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final activeColor = colorScheme.primary;
+    final inactiveColor = colorScheme.onSurfaceVariant;
+    final currentColor = selected ? activeColor : inactiveColor;
+
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        splashColor: colorScheme.primary.withValues(alpha: 0.1),
+        highlightColor: Colors.transparent,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              decoration: BoxDecoration(
+                color: selected
+                    ? colorScheme.primary.withValues(alpha: 0.08)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconTheme(
+                    data: IconThemeData(
+                      size: iconSize,
+                      color: currentColor,
+                    ),
+                    child: selected ? selectedIcon : icon,
+                  ),
+                  const SizedBox(height: 2),
+                  AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 200),
+                    style: TextStyle(
+                      fontSize: labelSize,
+                      height: 1.1,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: currentColor,
+                    ),
+                    child: Text(label),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileFileSelectionNavigationBar(
     BuildContext context,
     FileManagerProvider fileManager,
   ) {
-    // 修复：避让底部的悬浮 SpeedDialFab 以及 AppShell 注入的悬浮底栏
-    return MediaQuery.paddingOf(context).bottom + 100.0;
+    final selectedFiles = _selectedMobileFiles(fileManager);
+    final singleSelected = selectedFiles.length == 1 ? selectedFiles.first : null;
+
+    return SelectionToolbar(
+      selectionCount: fileManager.selectedFiles.length,
+      totalCount: fileManager.files.length,
+      useOldAndroidActions: true,
+      onDownload: selectedFiles.isEmpty
+          ? null
+          : () async {
+              final shouldDismiss = await _downloadMobileSelectedFiles(fileManager);
+              if (shouldDismiss) _clearMobileFileSelection(fileManager);
+            },
+      onShare: singleSelected == null
+          ? null
+          : () async {
+              await FileOperationDialogs.showShareDialog(
+                context,
+                singleSelected,
+              );
+              _clearMobileFileSelection(fileManager);
+            },
+      onDelete: () async {
+        await FileOperationDialogs.showDeleteConfirmation(
+          context,
+          fileManager,
+          List<String>.from(fileManager.selectedFiles),
+        );
+        _clearMobileFileSelection(fileManager);
+      },
+      onRename: singleSelected == null
+          ? null
+          : () async {
+              await FileOperationDialogs.showRenameDialog(
+                context,
+                fileManager,
+                singleSelected,
+              );
+              _clearMobileFileSelection(fileManager);
+            },
+      onMore: selectedFiles.isEmpty
+          ? null
+          : () => _showMobileSelectionMoreMenu(
+                fileManager: fileManager,
+                selectedFiles: selectedFiles,
+              ),
+    );
   }
 
-  void _onScrollForSummaryCollapse() {
-    if (!_scrollController.hasClients) return;
-    if (_isAutoScrollingToHighlight) return;
-    final pixels = _scrollController.position.pixels;
-    final shouldCollapse = pixels > 96;
-    if (shouldCollapse != _isSummaryCollapsed) {
-      setState(() => _isSummaryCollapsed = shouldCollapse);
+  void _clearMobileFileSelection(FileManagerProvider fileManager) {
+    if (!mounted) return;
+    if (fileManager.hasSelection) {
+      fileManager.clearSelection();
     }
   }
 
-  void _scheduleHighlightJump(double? Function() computeOffset) {
-    void doJump() {
-      if (!mounted || !_scrollController.hasClients) {
-        _isAutoScrollingToHighlight = false;
-        return;
-      }
-      final raw = computeOffset();
-      if (raw == null) {
-        _isAutoScrollingToHighlight = false;
-        return;
-      }
-      final offset = raw.clamp(0.0, _scrollController.position.maxScrollExtent);
-      _scrollController.jumpTo(offset);
-      _isAutoScrollingToHighlight = false;
-    }
-
-    final isDesktop = MediaQuery.of(context).size.width >= 1000;
-    _isAutoScrollingToHighlight = true;
-    final needCollapse = isDesktop && !_isSummaryCollapsed;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        _isAutoScrollingToHighlight = false;
-        return;
-      }
-      if (needCollapse) {
-        setState(() => _isSummaryCollapsed = true);
-        Future.delayed(const Duration(milliseconds: 660), doJump);
-      } else {
-        doJump();
-      }
-    });
+  List<FileModel> _selectedMobileFiles(FileManagerProvider fileManager) {
+    final selectedPaths = fileManager.selectedFiles.toSet();
+    return fileManager.files
+        .where((file) => selectedPaths.contains(file.path))
+        .toList();
   }
 
-  void _onPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_scrollController.hasClients) return;
+  Future<bool> _downloadMobileSelectedFiles(
+    FileManagerProvider fileManager,
+  ) async {
+    final selectedFiles = _selectedMobileFiles(fileManager);
+    if (selectedFiles.isEmpty) return false;
 
-    final nearTop = _scrollController.position.pixels <= 8;
-    if (_isSummaryCollapsed && nearTop && event.scrollDelta.dy < 0) {
-      setState(() => _isSummaryCollapsed = false);
-      return;
-    }
+    try {
+      final saveDir = await FileOperationDialogs.showDownloadLocationDialog(
+        context,
+      );
+      if (saveDir == null) return false;
+      if (!mounted) return false;
 
-    if (!_isSummaryCollapsed && event.scrollDelta.dy > 0) {
-      setState(() => _isSummaryCollapsed = true);
-    }
-  }
+      final downloadManager =
+          Provider.of<DownloadManagerProvider>(context, listen: false);
 
-  bool _handleKeyEvent(KeyEvent event) {
-    if (!mounted || event is! KeyDownEvent) return false;
-    if (event.logicalKey == LogicalKeyboardKey.keyF &&
-        (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) {
-      if (ModalRoute.of(context)?.isCurrent == false) return false;
-      final nav = Provider.of<NavigationProvider>(context, listen: false);
-      if (nav.currentIndex == 1 && !SearchDialog.isShowing) {
-        SearchDialog.show(context);
+      if (selectedFiles.length == 1 && !selectedFiles.first.isFolder) {
+        final file = selectedFiles.first;
+        final task = await downloadManager.addDownloadTask(
+          fileName: file.name,
+          fileUri: file.relativePath,
+          fileSize: file.size,
+          savePath: '$saveDir${Platform.pathSeparator}${file.name}',
+        );
+        if (!mounted) return false;
+        if (task == null) {
+          ToastHelper.info('下载任务已存在');
+        } else {
+          ToastHelper.success('已添加下载任务');
+        }
         return true;
       }
-    }
-    return false;
-  }
 
-  void _onPointerDown(PointerDownEvent event) {
-    _swipeStartPos = event.position;
-    _swipeStartTime = DateTime.now();
-  }
+      final uris = selectedFiles.map((file) => file.path).toList();
+      final response = await FileService().getDownloadUrls(
+        uris: uris,
+        download: true,
+        archive: true,
+        contextHint: fileManager.contextHint,
+      );
 
-  void _onPointerUp(PointerUpEvent event) {
-    if (_swipeStartPos == null || _swipeStartTime == null) return;
-    final dx = event.position.dx - _swipeStartPos!.dx;
-    final dy = event.position.dy - _swipeStartPos!.dy;
-    final duration = DateTime.now().difference(_swipeStartTime!);
-    _swipeStartPos = null;
-    _swipeStartTime = null;
-    if (dx < -150 && dx.abs() > dy.abs() * 1.5 && duration.inMilliseconds < 500) {
-      final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-      if (fileManager.currentPath != '/') {
-        fileManager.goBack();
+      final url = _extractFirstMobileDownloadUrl(response);
+      if (url == null || url.isEmpty) {
+        if (mounted) ToastHelper.error('服务端没有返回下载链接');
+        return false;
       }
+
+      final archiveName = _mobileArchiveNameFor(selectedFiles);
+      final archiveUri = selectedFiles.length == 1
+          ? selectedFiles.first.path
+          : 'archive:${DateTime.now().millisecondsSinceEpoch}:${uris.join('|')}';
+
+      final task = await downloadManager.addDownloadTask(
+        fileName: archiveName,
+        fileUri: archiveUri,
+        fileSize: 0,
+        downloadUrl: url,
+        initialStatus: DownloadStatus.archiving,
+        savePath: '$saveDir${Platform.pathSeparator}$archiveName',
+      );
+      if (!mounted) return false;
+
+      if (task == null) {
+        ToastHelper.info('下载任务已存在');
+      } else {
+        ToastHelper.success('已添加下载任务');
+      }
+      return true;
+    } catch (e) {
+      if (mounted) ToastHelper.failure('添加下载任务失败: $e');
+      return false;
     }
   }
 
-  void _showFileInfo(FileModel file) {
-    setState(() => _infoFile = file);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scaffoldKey.currentState?.openEndDrawer();
-    });
-  }
-
-  void _showSelectionMoreMenu({
+  void _showMobileSelectionMoreMenu({
     required FileManagerProvider fileManager,
     required List<FileModel> selectedFiles,
-    FileModel? anchorFile,
   }) {
-    final theme = Theme.of(context);
     final hasFolder = selectedFiles.any((file) => file.isFolder);
-    final singleFile = selectedFiles.length == 1 ? (anchorFile ?? selectedFiles.first) : null;
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: theme.colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 32,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.outlineVariant,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (singleFile != null) ...[
-              if (!singleFile.isFolder) ...[
-                ListTile(
-                  leading: const Icon(Icons.open_in_browser),
-                  title: const Text('在浏览器中打开'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _openInBrowser(context, singleFile);
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.web_asset),
-                  title: const Text('在小白云盘中打开'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _openInCloudreveApp(context, singleFile);
-                  },
-                ),
-                const Divider(height: 1),
-              ],
-              ListTile(
-                leading: const Icon(Icons.edit),
-                title: const Text('重命名'),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  FileOperationDialogs.showRenameDialog(context, fileManager, singleFile);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: const Text('查看详情'),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _showFileInfo(singleFile);
-                },
-              ),
-              const Divider(height: 1),
-            ],
             ListTile(
               leading: const Icon(Icons.drive_file_move_outline),
               title: const Text('移动'),
               onTap: () {
+                final selectedPaths = List<String>.from(fileManager.selectedFiles);
                 Navigator.of(sheetContext).pop();
                 FileOperationDialogs.showBatchMoveDialog(
                   context,
                   fileManager,
-                  selectedFiles.map((file) => file.path).toList(),
+                  selectedPaths,
                   false,
                 );
+                _clearMobileFileSelection(fileManager);
               },
             ),
             ListTile(
               leading: const Icon(Icons.content_copy),
               title: const Text('复制'),
               onTap: () {
+                final selectedPaths = List<String>.from(fileManager.selectedFiles);
                 Navigator.of(sheetContext).pop();
                 FileOperationDialogs.showBatchMoveDialog(
                   context,
                   fileManager,
-                  selectedFiles.map((file) => file.path).toList(),
+                  selectedPaths,
                   true,
                 );
+                _clearMobileFileSelection(fileManager);
               },
             ),
             ListTile(
@@ -425,18 +990,25 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
               onTap: () {
                 Navigator.of(sheetContext).pop();
                 FileOperationDialogs.showCompressDialog(context, fileManager, selectedFiles);
+                _clearMobileFileSelection(fileManager);
               },
             ),
             if (hasFolder)
               ListTile(
                 leading: const Icon(Icons.drive_folder_upload_outlined),
                 title: const Text('导出目录'),
-                onTap: () {
+                onTap: () async {
                   Navigator.of(sheetContext).pop();
-                  _exportSelectedDirectories(fileManager, selectedFiles);
+                  final folders =
+                      selectedFiles.where((file) => file.isFolder).toList();
+                  await FileOperationDialogs.showExportDirectoryDialog(
+                    context,
+                    fileManager,
+                    folders,
+                  );
+                  _clearMobileFileSelection(fileManager);
                 },
               ),
-            const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.close),
               title: const Text('取消选择'),
@@ -451,1792 +1023,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     );
   }
 
-  void _onDesktopCategoryTap(int index) {
-    final tab = _desktopCategories[index];
-    if (tab.isNavigation) {
-      _handleNavigationTab(tab.key);
-      return;
-    }
-
-    final shouldShowSummary = tab.key == null;
-
-    setState(() {
-      _desktopCategoryIndex = index;
-      _isSummaryCollapsed = !shouldShowSummary;
-    });
-
-    if (_scrollController.hasClients) {
-      if (shouldShowSummary) {
-        _scrollController.animateTo(
-          0,
-          duration: const Duration(milliseconds: 360),
-          curve: Curves.easeOutCubic,
-        );
-      } else {
-        _scrollController.jumpTo(0);
-      }
-    }
-
-    final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-    fileManager.setActiveCategory(tab.key);
-  }
-
-  void _handleNavigationTab(String? key) {
-    switch (key) {
-      case 'shares':
-        Navigator.of(context).pushNamed(RouteNames.share);
-        break;
-      case 'recycle':
-        Navigator.of(context).pushNamed(RouteNames.recycleBin);
-        break;
-    }
-  }
-
-  void _enterFolderFromCurrentContext(
-    FileManagerProvider fileManager,
-    FileModel file,
-  ) {
-    final path = fileManager.activeCategory == 'transferred'
-        ? file.path
-        : file.relativePath;
-    setState(() => _isSummaryCollapsed = true);
-    if (_scrollController.hasClients) {
-      _scrollController.jumpTo(0);
-    }
-    fileManager.enterFolder(path);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width >= 1000;
-
-    return Listener(
-      onPointerDown: _onPointerDown,
-      onPointerUp: _onPointerUp,
-      child: Scaffold(
-        key: _scaffoldKey,
-        appBar: isDesktop ? null : _buildMobileAppBar(context),
-        body: isDesktop ? _buildDesktopBody(context) : _buildBody(context),
-        bottomNavigationBar: _buildBottomBar(context),
-        endDrawer: _infoFile != null ? FileInfoPanel(file: _infoFile!) : null,
-        floatingActionButton: isDesktop ? null : _buildSpeedDialFAB(),
-      ),
-    );
-  }
-
-  PreferredSizeWidget _buildMobileAppBar(BuildContext context) {
-    final theme = Theme.of(context);
-    return PreferredSize(
-      preferredSize: const Size.fromHeight(kToolbarHeight),
-      child: Consumer<FileManagerProvider>(
-        builder: (context, fileManager, child) {
-          if (fileManager.hasSelection) {
-            return AppBar(
-              automaticallyImplyLeading: false,
-              leading: IconButton(
-                icon: const Icon(LucideIcons.x),
-                tooltip: '取消选择',
-                onPressed: () => fileManager.clearSelection(),
-              ),
-              title: Text('已选中 ${fileManager.selectedFiles.length} 个文件'),
-              actions: [
-                TextButton(
-                  onPressed: () => fileManager.selectAll(),
-                  child: const Text('全选'),
-                ),
-                const SizedBox(width: 8),
-              ],
-            );
-          }
-
-          return AppBar(
-            centerTitle: false, // 修复：确保面包屑靠左，不被全局居中覆盖
-            title: _buildMobileBreadcrumb(context, fileManager),
-            actions: _buildMobileActions(),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildDesktopBody(BuildContext context) {
-    final fileManager = Provider.of<FileManagerProvider>(context);
-    final isAtRoot = fileManager.currentPath == '/';
-
-    if (isAtRoot && fileManager.activeCategory == null && _desktopCategoryIndex != 0) {
-      _desktopCategoryIndex = 0;
-    }
-
-    final column = Column(
-      children: [
-        _buildDesktopSummaryAnchor(context, fileManager),
-        _buildDesktopCategoryTabs(context, Theme.of(context).colorScheme, fileManager),
-        _buildDesktopRootMutationRow(context, fileManager),
-        Expanded(child: _buildDesktopFileList(context)),
-      ],
-    );
-
-    return FileDropTarget(
-      currentPath: fileManager.currentPath,
-      onDragDone: _handleDroppedFiles,
-      child: column,
-    );
-  }
-
-  Widget _buildDesktopSummaryAnchor(
-    BuildContext context,
-    FileManagerProvider fileManager,
-  ) {
-    final showSummary = !_isSummaryCollapsed;
-
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 620),
-      reverseDuration: const Duration(milliseconds: 520),
-      curve: Curves.easeInOutCubic,
-      alignment: Alignment.topCenter,
-      child: showSummary
-          ? AnimatedOpacity(
-              duration: const Duration(milliseconds: 520),
-              curve: Curves.easeInOutCubic,
-              opacity: 1,
-              child: DesktopSummaryPanel(
-                onRecentMore: fileManager.activeCategory == null
-                    ? () {
-                        setState(() {
-                          _desktopCategoryIndex = 1;
-                          _isSummaryCollapsed = true;
-                        });
-                        fileManager.setActiveCategory('recent');
-                      }
-                    : null,
-                onTransferredMore: () {
-                  setState(() {
-                    _desktopCategoryIndex = 6;
-                    _isSummaryCollapsed = true;
-                  });
-                  fileManager.setActiveCategory('transferred');
-                },
-                onOpenFile: (file) => _openFile(context, file),
-              ),
-            )
-          : const SizedBox.shrink(),
-    );
-  }
-
-  Widget _buildDesktopSelectionActions(FileManagerProvider fileManager) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
-    final selectedFiles = fileManager.files
-        .where((file) => fileManager.selectedFiles.contains(file.path))
-        .toList();
-    final selectionCount = selectedFiles.length;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '已选择 ',
-              style: TextStyle(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.w700,
-                fontSize: 12.5,
-              ),
-            ),
-            _RollingSelectionCount(
-              value: selectionCount,
-              color: colorScheme.primary,
-            ),
-            Text(
-              ' 项',
-              style: TextStyle(
-                color: colorScheme.primary,
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(width: 6),
-        Container(
-          height: 26,
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(
-              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildDesktopSelectionTextButton(
-                icon: LucideIcons.share2,
-                label: '分享',
-                tooltip: selectionCount == 1 ? '分享' : '只能分享单个文件',
-                onPressed: selectionCount == 1
-                    ? () => FileOperationDialogs.showShareDialog(
-                          context,
-                          selectedFiles.first,
-                        )
-                    : null,
-              ),
-              _buildDesktopSelectionDivider(),
-              _buildDesktopSelectionTextButton(
-                icon: LucideIcons.download,
-                label: _buildSelectionDownloadLabel(selectedFiles),
-                tooltip: '下载选中项',
-                onPressed: selectionCount > 0
-                    ? () => _downloadSelectedFiles(fileManager)
-                    : null,
-              ),
-              _buildDesktopSelectionDivider(),
-              _buildDesktopSelectionTextButton(
-                icon: LucideIcons.trash2,
-                label: '删除',
-                tooltip: '删除选中项',
-                foregroundColor: colorScheme.error,
-                hoverColor: colorScheme.error.withValues(alpha: 0.08),
-                onPressed: selectionCount > 0
-                    ? () => FileOperationDialogs.showDeleteConfirmation(
-                          context,
-                          fileManager,
-                          fileManager.selectedFiles,
-                        )
-                    : null,
-              ),
-              _buildDesktopSelectionDivider(),
-              _buildDesktopSelectionMoreButton(
-                fileManager,
-                selectedFiles,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 5),
-        Tooltip(
-          message: '取消选择',
-          waitDuration: const Duration(milliseconds: 450),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(15),
-            onTap: fileManager.clearSelection,
-            child: Padding(
-              padding: const EdgeInsets.all(3),
-              child: Icon(
-                LucideIcons.x,
-                size: 14,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDesktopSelectionTextButton({
-    required IconData icon,
-    required String label,
-    required String tooltip,
-    required VoidCallback? onPressed,
-    Color? foregroundColor,
-    Color? hoverColor,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final enabled = onPressed != null;
-    final effectiveColor = enabled
-        ? (foregroundColor ?? colorScheme.onSurfaceVariant)
-        : colorScheme.onSurfaceVariant.withValues(alpha: 0.38);
-
-    return Tooltip(
-      message: tooltip,
-      waitDuration: const Duration(milliseconds: 450),
-      child: InkWell(
-        onTap: onPressed,
-        hoverColor: hoverColor ?? colorScheme.primary.withValues(alpha: 0.06),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 13, color: effectiveColor),
-              const SizedBox(width: 3),
-              Text(
-                label,
-                style: TextStyle(
-                  color: effectiveColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDesktopSelectionMoreButton(
-    FileManagerProvider fileManager,
-    List<FileModel> selectedFiles,
-  ) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Tooltip(
-      message: '更多',
-      waitDuration: const Duration(milliseconds: 450),
-      child: InkWell(
-        onTap: selectedFiles.isEmpty
-            ? null
-            : () => _showSelectionMoreMenu(
-                  fileManager: fileManager,
-                  selectedFiles: selectedFiles,
-                  anchorFile: selectedFiles.length == 1 ? selectedFiles.first : null,
-                ),
-        hoverColor: colorScheme.primary.withValues(alpha: 0.06),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Icon(
-            Icons.more_horiz,
-            size: 17,
-            color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDesktopSelectionDivider() {
-    return Builder(
-      builder: (context) => SizedBox(
-        height: 18,
-        child: VerticalDivider(
-          width: 1,
-          thickness: 1,
-          color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
-        ),
-      ),
-    );
-  }
-
-  String _buildSelectionDownloadLabel(List<FileModel> selectedFiles) {
-    if (selectedFiles.isEmpty) return '下载';
-
-    final regularFiles = selectedFiles.where((file) => !file.isFolder).toList();
-    if (regularFiles.isEmpty) {
-      return '下载(${selectedFiles.length}项)';
-    }
-
-    final totalSize = regularFiles.fold<int>(
-      0,
-      (sum, file) => sum + (file.size < 0 ? 0 : file.size),
-    );
-    return '下载(${_formatCompactFileSize(totalSize)})';
-  }
-
-  String _formatCompactFileSize(int bytes) {
-    if (bytes <= 0) return '0B';
-
-    const units = ['B', 'K', 'M', 'G', 'T'];
-    var size = bytes.toDouble();
-    var unitIndex = 0;
-
-    while (size >= 1024 && unitIndex < units.length - 1) {
-      size /= 1024;
-      unitIndex++;
-    }
-
-    final fixed = unitIndex == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
-    final compact = fixed.endsWith('.0') ? fixed.substring(0, fixed.length - 2) : fixed;
-    return '$compact${units[unitIndex]}';
-  }
-
-
-  Widget _buildDesktopRootMutationRow(
-    BuildContext context,
-    FileManagerProvider fileManager,
-  ) {
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.fromLTRB(22, 1, 16, 2),
-      alignment: Alignment.center,
-      child: Row(
-        children: [
-          _buildDesktopRootMutationButtons(context, fileManager),
-          const Spacer(),
-          _buildDesktopRightToolbar(context, fileManager),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDesktopRootMutationButtons(
-    BuildContext context,
-    FileManagerProvider fileManager,
-  ) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildDesktopInlineActionButton(
-          context,
-          icon: LucideIcons.upload,
-          label: '上传',
-          filled: true,
-          onPressed: () => showUploadDialog(context),
-        ),
-        const SizedBox(width: 6),
-        _buildDesktopInlineActionButton(
-          context,
-          icon: LucideIcons.folderPlus,
-          label: '新建文件夹',
-          color: colorScheme.primary,
-          onPressed: () => FileOperationDialogs.showCreateDialog(context, fileManager),
-        ),
-        const SizedBox(width: 6),
-        _buildDesktopInlineActionButton(
-          context,
-          icon: Icons.note_add_outlined,
-          label: '新建文件',
-          color: colorScheme.primary,
-          onPressed: () => _showCreateTextFileDialog(context, fileManager),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDesktopInlineActionButton(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    required VoidCallback onPressed,
-    Color? color,
-    bool filled = false,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final baseColor = color ?? colorScheme.primary;
-    final foreground = filled ? colorScheme.onPrimary : baseColor;
-    final background = filled ? baseColor : baseColor.withValues(alpha: 0.08);
-
-    return FilledButton.icon(
-      onPressed: onPressed,
-      icon: Icon(icon, size: 16.5, color: foreground),
-      label: Text(
-        label,
-        style: TextStyle(
-          color: foreground,
-          fontSize: 13.2,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      style: FilledButton.styleFrom(
-        elevation: 0,
-        backgroundColor: background,
-        foregroundColor: foreground,
-        padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 7),
-        minimumSize: const Size(0, 34),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
-  }
-
-  Widget _buildDesktopRightToolbar(
-    BuildContext context,
-    FileManagerProvider fileManager,
-  ) {
-    return ClipRect(
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 240),
-        reverseDuration: const Duration(milliseconds: 200),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
-        layoutBuilder: (currentChild, previousChildren) {
-          return Stack(
-            alignment: Alignment.centerRight,
-            children: <Widget>[
-              ...previousChildren,
-              ...?(currentChild == null ? null : <Widget>[currentChild]),
-            ],
-          );
-        },
-        transitionBuilder: (child, animation) {
-          final isSelection = child.key == const ValueKey('desktop-selection-actions');
-          final beginOffset = isSelection
-              ? const Offset(-0.16, 0)
-              : const Offset(0.16, 0);
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
-          );
-
-          return SizeTransition(
-            axis: Axis.horizontal,
-            axisAlignment: 1.0,
-            sizeFactor: curved,
-            child: FadeTransition(
-              opacity: curved,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: beginOffset,
-                  end: Offset.zero,
-                ).animate(curved),
-                child: child,
-              ),
-            ),
-          );
-        },
-        child: fileManager.hasSelection
-            ? KeyedSubtree(
-                key: const ValueKey('desktop-selection-actions'),
-                child: _buildDesktopSelectionActions(fileManager),
-              )
-            : KeyedSubtree(
-                key: const ValueKey('desktop-default-actions'),
-                child: DesktopActionButtons(
-                  fileManager: fileManager,
-                  hasSelection: false,
-                  showFileMutations: false,
-                  onShowCreateTextFile: () => _showCreateTextFileDialog(context, fileManager),
-                ),
-              ),
-      ),
-    );
-  }
-
-  Widget _buildDesktopAnimatedSelectionSlot(FileManagerProvider fileManager) {
-    return _buildDesktopRightToolbar(context, fileManager);
-  }
-
-  Widget _buildDesktopCategoryTabs(BuildContext context, ColorScheme colorScheme, FileManagerProvider fileManager) {
-    final theme = Theme.of(context);
-
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.only(left: 16, right: 16),
-      decoration: const BoxDecoration(),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          child: Row(
-            children: [
-              for (int i = 0; i < _desktopCategories.length; i++) ...[
-                if (i == 7)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: SizedBox(
-                      height: 20,
-                      child: VerticalDivider(width: 1, color: theme.dividerColor.withValues(alpha: 0.3)),
-                    ),
-                  ),
-                _buildDesktopCategoryTab(context, _desktopCategories[i], colorScheme),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDesktopCategoryTab(
-    BuildContext context,
-    _DesktopCategoryTab tab,
-    ColorScheme colorScheme,
-  ) {
-    final isActive = _desktopCategoryIndex == tab.index && !tab.isNavigation;
-    final theme = Theme.of(context);
-
-    return InkWell(
-      onTap: () => _onDesktopCategoryTap(tab.index),
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        alignment: Alignment.center,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              tab.label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: isActive ? colorScheme.primary : theme.hintColor,
-              ),
-            ),
-            const SizedBox(height: 3),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              width: isActive ? 20 : 0,
-              height: 2.5,
-              decoration: BoxDecoration(
-                color: colorScheme.primary,
-                borderRadius: BorderRadius.circular(1.25),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _decodePathSegment(String segment) {
-    var decoded = segment;
-    for (var i = 0; i < 5; i++) {
-      try {
-        final next = Uri.decodeComponent(decoded);
-        if (next == decoded) break;
-        decoded = next;
-      } catch (_) {
-        break;
-      }
-    }
-    return decoded;
-  }
-
-  Widget _buildMobileBreadcrumb(BuildContext context, FileManagerProvider fileManager) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final pathParts = fileManager.currentPath.split('/');
-    pathParts.removeWhere((part) => part.isEmpty);
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_breadcrumbController.hasClients) {
-        _breadcrumbController.animateTo(
-          _breadcrumbController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
-      }
-    });
-
-    return SizedBox(
-      height: 40,
-      child: ListView(
-        controller: _breadcrumbController,
-        scrollDirection: Axis.horizontal,
-        children: [
-          _buildBreadcrumbChip(
-            context,
-            label: '文件',
-            icon: LucideIcons.home,
-            color: colorScheme.primary,
-            onTap: () => fileManager.currentPath != '/' ? fileManager.enterFolder('/') : null,
-          ),
-          for (int i = 0; i < pathParts.length; i++) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Icon(LucideIcons.chevronRight, size: 14, color: theme.hintColor.withValues(alpha: 0.5)),
-            ),
-            _buildBreadcrumbChip(
-              context,
-              label: _decodePathSegment(pathParts[i]),
-              icon: null,
-              color: colorScheme.primary,
-              isLast: i == pathParts.length - 1,
-              onTap: () {
-                final targetPath = '/${pathParts.sublist(0, i + 1).join('/')}';
-                if (targetPath != fileManager.currentPath) fileManager.enterFolder(targetPath);
-              },
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBreadcrumbChip(
-    BuildContext context, {
-    required String label,
-    required IconData? icon,
-    required Color color,
-    bool isLast = false,
-    VoidCallback? onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: isLast ? color.withValues(alpha: 0.15) : color.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 13, color: color),
-              const SizedBox(width: 3),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontWeight: isLast ? FontWeight.w600 : FontWeight.w500,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _buildMobileActions() {
-    return [
-      Consumer<FileManagerProvider>(
-        builder: (context, fileManager, child) {
-          return _buildSortMenu(fileManager);
-        },
-      ),
-      Consumer<FileManagerProvider>(
-        builder: (context, fileManager, child) {
-          final icon = fileManager.viewType == FileViewType.list
-              ? Icons.grid_view
-              : Icons.view_list;
-          return IconButton(
-            icon: Icon(icon),
-            onPressed: () {
-              fileManager.setViewType(
-                fileManager.viewType == FileViewType.list
-                    ? FileViewType.grid
-                    : FileViewType.list,
-              );
-            },
-            tooltip: fileManager.viewType == FileViewType.list ? '网格视图' : '列表视图',
-          );
-        },
-      ),
-    ];
-  }
-
-  Widget _buildSortMenu(FileManagerProvider fileManager) {
-    final allOptions = [
-      for (final field in SortField.values)
-        for (final dir in SortDirection.values) SortOption(field, dir),
-    ];
-
-    return PopupMenuButton<SortOption>(
-      icon: const Icon(LucideIcons.arrowUpDown, size: 20),
-      tooltip: '排序',
-      position: PopupMenuPosition.under,
-      padding: const EdgeInsets.all(8),
-      onSelected: (option) => fileManager.setSortOption(option),
-      itemBuilder: (context) => allOptions.map((option) {
-        final isSelected = fileManager.sortOption == option;
-        return PopupMenuItem<SortOption>(
-          value: option,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isSelected)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Icon(Icons.check, size: 16, color: Theme.of(context).colorScheme.primary),
-                )
-              else
-                const SizedBox(width: 24),
-              Text(option.menuLabel),
-            ],
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  Widget _buildSpeedDialFAB() {
-    return Consumer<FileManagerProvider>(
-      builder: (context, fileManager, _) {
-        if (fileManager.hasSelection) return const SizedBox.shrink();
-
-        return SpeedDialFab(
-          key: _fabKey,
-          isListView: fileManager.viewType == FileViewType.list,
-          onSearch: () => SearchDialog.show(context),
-          onUpload: () => showUploadDialog(context),
-          onCreateFolder: () => FileOperationDialogs.showCreateDialog(context, fileManager),
-          onCreateFile: () => _showCreateTextFileDialog(context, fileManager),
-          onRemoteDownload: () => Navigator.of(context).pushNamed(RouteNames.remoteDownload),
-          onToggleViewType: () {
-            fileManager.setViewType(
-              fileManager.viewType == FileViewType.list ? FileViewType.grid : FileViewType.list,
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildBody(BuildContext context) {
-    final fileManager = Provider.of<FileManagerProvider>(context);
-    final child = _buildFileList(context);
-
-    return FileDropTarget(
-      currentPath: fileManager.currentPath,
-      onDragDone: _handleDroppedFiles,
-      child: child,
-    );
-  }
-
-  void _handleDroppedFiles(List<XFile> droppedFiles) {
-    final serialAtDrop = _explicitFolderDropSerial;
-
-    Future<void>.delayed(const Duration(milliseconds: 120), () {
-      if (!mounted || serialAtDrop != _explicitFolderDropSerial) return;
-      final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-      _startDroppedFileUpload(
-        droppedFiles,
-        fileManager.currentPath,
-        displayTargetName: '当前目录',
-      );
-    });
-  }
-
-  void _handleDroppedFilesToFolder(FileModel folder, List<XFile> droppedFiles) {
-    _explicitFolderDropSerial++;
-    _startDroppedFileUpload(
-      droppedFiles,
-      folder.path,
-      displayTargetName: folder.name,
-    );
-  }
-
-  Future<void> _startDroppedFileUpload(
-    List<XFile> droppedFiles,
-    String targetPath, {
-    required String displayTargetName,
-  }) async {
-    final files = <File>[];
-    final directories = <Directory>[];
-    var skipped = 0;
-
-    for (final xFile in droppedFiles) {
-      final path = xFile.path;
-      if (path.isEmpty) {
-        skipped++;
-        continue;
-      }
-
-      final entityType = FileSystemEntity.typeSync(path, followLinks: false);
-      if (entityType == FileSystemEntityType.file) {
-        files.add(File(path));
-      } else if (entityType == FileSystemEntityType.directory) {
-        directories.add(Directory(path));
-      } else {
-        skipped++;
-      }
-    }
-
-    if (files.isEmpty && directories.isEmpty) {
-      ToastHelper.warning('没有可上传的文件或文件夹');
-      return;
-    }
-
-    try {
-      final uploadManager = Provider.of<UploadManagerProvider>(context, listen: false);
-      final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
-      uploadManager.markShouldShowDialog();
-
-      var queuedFiles = 0;
-      var createdFolders = 0;
-
-      if (files.isNotEmpty) {
-        final ids = await uploadManager.startUpload(files, targetPath);
-        queuedFiles += ids.length;
-      }
-
-      for (final directory in directories) {
-        final result = await uploadManager.startUploadDirectory(directory, targetPath);
-        queuedFiles += result.queuedFiles;
-        createdFolders += result.ensuredFolders;
-        skipped += result.skippedEntries;
-      }
-
-      unawaited(fileManager.loadFiles(refresh: true));
-
-      final folderText = directories.isNotEmpty ? '，包含 ${directories.length} 个文件夹' : '';
-      final createdText = createdFolders > 0 ? '，已创建/确认 $createdFolders 个远程文件夹' : '';
-      final skippedText = skipped > 0 ? '，已跳过 $skipped 个不可读项目' : '';
-      ToastHelper.info(
-        '已添加 $queuedFiles 个文件到「$displayTargetName」上传队列$folderText$createdText$skippedText',
-      );
-    } catch (error) {
-      ToastHelper.error('拖拽上传失败：$error');
-    }
-  }
-
-  Widget _buildFileList(BuildContext context) {
-    return Consumer<FileManagerProvider>(
-      builder: (context, fileManager, child) {
-        if (fileManager.isLoading) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (fileManager.errorMessage != null) {
-          return _buildErrorView(context, fileManager);
-        }
-
-        if (fileManager.files.isEmpty) {
-          return _buildRefreshableEmptyFolder(fileManager);
-        }
-
-        if (fileManager.viewType == FileViewType.list) {
-          return _buildListView(context, fileManager);
-        }
-
-        return _buildGridView(context, fileManager);
-      },
-    );
-  }
-
-  Widget _buildRefreshableEmptyFolder(FileManagerProvider fileManager) {
-    return RefreshIndicator(
-      onRefresh: () => _onRefresh(fileManager),
-      color: Theme.of(context).colorScheme.primary,
-      child: LayoutBuilder(
-        builder: (context, constraints) => ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            SizedBox(
-              height: constraints.maxHeight,
-              child: EmptyFolderView(currentPath: fileManager.currentPath),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildErrorView(BuildContext context, FileManagerProvider fileManager) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.error.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(Icons.error_outline, size: 56, color: theme.colorScheme.error),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            fileManager.errorMessage!,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: theme.hintColor),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: () => fileManager.loadFiles(),
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
-            ),
-            child: const Text('重试'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _onRefresh(FileManagerProvider fileManager) async {
-    final result = await fileManager.refreshFiles();
-    if (!mounted) return;
-    if (fileManager.errorMessage != null) {
-      ToastHelper.error(fileManager.errorMessage!);
-      return;
-    }
-    if (result.isUnchanged) {
-      ToastHelper.info('列表已是最新');
-    } else {
-      final parts = <String>[];
-      if (result.added > 0) parts.add('新增 ${result.added} 项');
-      if (result.removed > 0) parts.add('移除 ${result.removed} 项');
-      if (result.updated > 0) parts.add('更新 ${result.updated} 项');
-      ToastHelper.success('已刷新：${parts.join('，')}');
-    }
-  }
-
-  Widget _buildListView(BuildContext context, FileManagerProvider fileManager) {
-    final isDesktop = MediaQuery.of(context).size.width >= 1000;
-    final showCheckbox = fileManager.hasSelection;
-    final itemCount = fileManager.files.length + (fileManager.hasMore || fileManager.isLoadingMore ? 1 : 0);
-    _scheduleLoadMoreIfViewportNotFilled(fileManager);
-
-    if (fileManager.highlightPath != null &&
-        fileManager.highlightPath != _lastListAutoScrollHighlightPath) {
-      final highlightPath = fileManager.highlightPath!;
-      final idx = fileManager.files.indexWhere((f) => f.path == highlightPath);
-      if (idx >= 0) {
-        _lastListAutoScrollHighlightPath = highlightPath;
-        _scheduleHighlightJump(() {
-          final newIdx = fileManager.files.indexWhere((f) => f.path == highlightPath);
-          if (newIdx < 0) return null;
-          const itemHeight = 52.0;
-          return newIdx * itemHeight;
-        });
-      }
-    } else if (fileManager.highlightPath == null) {
-      _lastListAutoScrollHighlightPath = null;
-    }
-
-    return Column(
-      children: [
-        if (isDesktop) FileListHeader(
-          showCheckbox: showCheckbox,
-          currentSort: fileManager.sortOption,
-          onSort: (option) => fileManager.setSortOption(option),
-          totalCount: fileManager.files.length,
-          selectedCount: fileManager.selectedFiles.length,
-          onSelectAll: fileManager.selectAll,
-          onClearSelection: fileManager.clearSelection,
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => _onRefresh(fileManager),
-            color: Theme.of(context).colorScheme.primary,
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (notification) => _handleFileScrollNotification(notification, fileManager),
-              child: Listener(
-                onPointerSignal: _onPointerSignal,
-                child: ListView.builder(
-                  controller: _scrollController,
-                  key: PageStorageKey('files_list_${fileManager.currentPath}'),
-                  cacheExtent: 900,
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.only(
-                    bottom: isDesktop ? 8 : _mobileFileListBottomPadding(context, fileManager),
-                  ),
-                  itemCount: itemCount,
-                  itemBuilder: (context, index) {
-                    if (index >= fileManager.files.length) {
-                      return _buildLoadMoreIndicator(context, fileManager);
-                    }
-                    final file = fileManager.files[index];
-                    final isSelected = fileManager.selectedFiles.contains(file.path);
-
-                    return FileListItem(
-                      key: ValueKey('file_${file.id}'),
-                      file: file,
-                      isSelected: isSelected,
-                      isHighlighted: file.path == fileManager.highlightPath,
-                      showCheckbox: showCheckbox,
-                      alwaysShowMobileCheckbox: !isDesktop,
-                      index: index,
-                      isDesktop: isDesktop,
-                      onTap: () {
-                        _fabKey.currentState?.hide();
-                        _fabKey.currentState?.scheduleShow();
-                        if (showCheckbox) {
-                          fileManager.toggleSelection(file.path);
-                        } else if (file.isFolder) {
-                          _enterFolderFromCurrentContext(fileManager, file);
-                        } else {
-                          _openFile(context, file);
-                        }
-                      },
-                      onSelect: () => fileManager.toggleSelection(file.path),
-                      onDownload: () => _downloadFile(context, fileManager, file),
-                      onOpenInBrowser: !file.isFolder ? () => _openInBrowser(context, file) : null,
-                      onOpenInCloudreveApp: !file.isFolder ? () => _openInCloudreveApp(context, file) : null,
-                      onRename: () => FileOperationDialogs.showRenameDialog(context, fileManager, file),
-                      onMove: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, false),
-                      onCopy: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, true),
-                      onShare: () => FileOperationDialogs.showShareDialog(context, file),
-                      onDelete: () => FileOperationDialogs.showDeleteSingleConfirmation(context, fileManager, file),
-                      onInfo: () => _showFileInfo(file),
-                      onCompress: () => FileOperationDialogs.showCompressDialog(context, fileManager, [file]),
-                      onExtract: !file.isFolder && FileUtils.isArchiveFile(file.name)
-                          ? () => FileOperationDialogs.showExtractDialog(context, fileManager, file)
-                          : null,
-                      onDropFiles: file.isFolder
-                          ? (files) => _handleDroppedFilesToFolder(file, files)
-                          : null,
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildGridView(BuildContext context, FileManagerProvider fileManager) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isDesktop = screenWidth >= 1000;
-    final spacing = screenWidth >= 900 ? 14.0 : 10.0;
-    final horizontalPadding = screenWidth >= 900 ? 16.0 : 10.0;
-    const maxTileWidth = 176.0;
-    const tileHeight = 188.0;
-
-    final availableWidth = screenWidth - horizontalPadding * 2;
-    final crossAxisCount = (availableWidth / (maxTileWidth + spacing))
-        .floor()
-        .clamp(screenWidth < 420 ? 2 : 3, 9);
-    final showCheckbox = fileManager.hasSelection;
-    final itemCount = fileManager.files.length + (fileManager.hasMore || fileManager.isLoadingMore ? 1 : 0);
-    _scheduleLoadMoreIfViewportNotFilled(fileManager);
-
-    if (fileManager.highlightPath != null &&
-        fileManager.highlightPath != _lastGridAutoScrollHighlightPath) {
-      final highlightPath = fileManager.highlightPath!;
-      final idx = fileManager.files.indexWhere((f) => f.path == highlightPath);
-      if (idx >= 0) {
-        _lastGridAutoScrollHighlightPath = highlightPath;
-        _scheduleHighlightJump(() {
-          final newIdx = fileManager.files.indexWhere((f) => f.path == highlightPath);
-          if (newIdx < 0) return null;
-          final row = newIdx ~/ crossAxisCount;
-          final itemHeight = tileHeight + spacing;
-          return row * itemHeight;
-        });
-      }
-    } else if (fileManager.highlightPath == null) {
-      _lastGridAutoScrollHighlightPath = null;
-    }
-
-    return RefreshIndicator(
-      onRefresh: () => _onRefresh(fileManager),
-      color: Theme.of(context).colorScheme.primary,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) => _handleFileScrollNotification(notification, fileManager),
-        child: Listener(
-          onPointerSignal: _onPointerSignal,
-          child: GridView.builder(
-            controller: _scrollController,
-            key: PageStorageKey('files_grid_${fileManager.currentPath}'),
-            cacheExtent: 1100,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              8,
-              horizontalPadding,
-              isDesktop ? 8 : _mobileFileListBottomPadding(context, fileManager),
-            ),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              mainAxisSpacing: spacing,
-              crossAxisSpacing: spacing,
-              mainAxisExtent: tileHeight,
-            ),
-            itemCount: itemCount,
-            itemBuilder: (context, index) {
-              if (index >= fileManager.files.length) {
-                return _buildGridLoadMoreIndicator(context, fileManager);
-              }
-              final file = fileManager.files[index];
-              final isSelected = fileManager.selectedFiles.contains(file.path);
-
-              return FileGridItem(
-                key: ValueKey('file_grid_${file.id}'),
-                file: file,
-                isSelected: isSelected,
-                isHighlighted: file.path == fileManager.highlightPath,
-                showCheckbox: showCheckbox,
-                alwaysShowMobileCheckbox: !isDesktop,
-                contextHint: fileManager.contextHint,
-                onTap: () {
-                  _fabKey.currentState?.hide();
-                  _fabKey.currentState?.scheduleShow();
-                  if (showCheckbox) {
-                    fileManager.toggleSelection(file.path);
-                  } else if (file.isFolder) {
-                    _enterFolderFromCurrentContext(fileManager, file);
-                  } else {
-                    _openFile(context, file);
-                  }
-                },
-                onSelect: () => fileManager.toggleSelection(file.path),
-                onDownload: () => _downloadFile(context, fileManager, file),
-                onOpenInBrowser: !file.isFolder ? () => _openInBrowser(context, file) : null,
-                onOpenInCloudreveApp: !file.isFolder ? () => _openInCloudreveApp(context, file) : null,
-                onRename: () => FileOperationDialogs.showRenameDialog(context, fileManager, file),
-                onMove: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, false),
-                onCopy: () => FileOperationDialogs.showMoveDialog(context, fileManager, file, true),
-                onShare: () => FileOperationDialogs.showShareDialog(context, file),
-                onDelete: () => FileOperationDialogs.showDeleteSingleConfirmation(context, fileManager, file),
-                onInfo: () => _showFileInfo(file),
-                onCompress: () => FileOperationDialogs.showCompressDialog(context, fileManager, [file]),
-                onExtract: !file.isFolder && FileUtils.isArchiveFile(file.name)
-                    ? () => FileOperationDialogs.showExtractDialog(context, fileManager, file)
-                    : null,
-                onDropFiles: file.isFolder
-                    ? (files) => _handleDroppedFilesToFolder(file, files)
-                    : null,
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLoadMoreIndicator(BuildContext context, FileManagerProvider fileManager) {
-    if (fileManager.isLoadingMore) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(child: SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        )),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Center(
-        child: OutlinedButton.icon(
-          onPressed: () => fileManager.loadMoreFiles(),
-          style: OutlinedButton.styleFrom(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          ),
-          icon: const Icon(LucideIcons.chevronsDown, size: 16),
-          label: const Text('加载更多'),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGridLoadMoreIndicator(BuildContext context, FileManagerProvider fileManager) {
-    if (fileManager.isLoadingMore) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
-    }
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: OutlinedButton.icon(
-          onPressed: () => fileManager.loadMoreFiles(),
-          style: OutlinedButton.styleFrom(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          ),
-          icon: const Icon(LucideIcons.chevronsDown, size: 16),
-          label: const Text('加载更多'),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBottomBar(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isDesktop = screenWidth >= 1000;
-
-    if (!isDesktop) {
-      return const SizedBox.shrink();
-    }
-
-    return Consumer<FileManagerProvider>(
-      builder: (context, fileManager, child) {
-        return FileBreadcrumb(
-          currentPath: fileManager.currentPath,
-          onPathTap: (path) => fileManager.enterFolder(path),
-        );
-      },
-    );
-  }
-
-  void _openFile(BuildContext context, FileModel file) {
-    if (FileTypeUtils.isImage(file.name)) {
-      final allFiles = Provider.of<FileManagerProvider>(
-        context,
-        listen: false,
-      ).files;
-      final imageFiles = allFiles
-          .where((f) => FileTypeUtils.isImage(f.name))
-          .toList();
-      final imageIndex = imageFiles.indexWhere((f) => f.id == file.id);
-      Navigator.of(context).pushNamed(RouteNames.imagePreview, arguments: {
-        'file': file,
-        'files': imageFiles,
-        'index': imageIndex < 0 ? 0 : imageIndex,
-      });
-    } else if (FileTypeUtils.isPdf(file.name)) {
-      PdfActionMenu.show(context, file);
-    } else if (FileTypeUtils.isVideo(file.name)) {
-      final allFiles = Provider.of<FileManagerProvider>(
-        context,
-        listen: false,
-      ).files;
-      final videoFiles = allFiles
-          .where((f) => FileTypeUtils.isVideo(f.name))
-          .toList();
-      final videoIndex = videoFiles.indexWhere((f) => f.id == file.id);
-      Navigator.of(context).pushNamed(RouteNames.videoPreview, arguments: {
-        'file': file,
-        'files': videoFiles,
-        'index': videoIndex < 0 ? 0 : videoIndex,
-      });
-    } else if (FileTypeUtils.isAudio(file.name)) {
-      final contextHint = Provider.of<FileManagerProvider>(
-        context,
-        listen: false,
-      ).contextHint;
-      final allFiles = Provider.of<FileManagerProvider>(
-        context,
-        listen: false,
-      ).files;
-      final audioFiles = allFiles
-          .where((f) => FileTypeUtils.isAudio(f.name))
-          .toList();
-      final audioIndex = audioFiles.indexWhere((f) => f.id == file.id);
-      Navigator.of(context).pushNamed(
-        RouteNames.audioPreview,
-        arguments: {
-          'file': file,
-          'contextHint': contextHint,
-          'files': audioFiles,
-          'index': audioIndex < 0 ? 0 : audioIndex,
-        },
-      );
-    } else if (FileTypeUtils.isMarkdown(file.name)) {
-      TextActionMenu.show(
-        context,
-        file,
-        previewRoute: RouteNames.markdownPreview,
-      );
-    } else if (FileTypeUtils.isTextCode(file.name)) {
-      TextActionMenu.show(context, file);
-    } else if (!file.isFolder && FileUtils.isArchiveFile(file.name)) {
-      Navigator.of(context).pushNamed(RouteNames.archiveExtract, arguments: file);
-    } else {
-      ToastHelper.info('暂不支持预览 ${FileTypeUtils.getFileTypeDescription(file.name)}');
-    }
-  }
-
-  Future<void> _downloadFile(
-    BuildContext context,
-    FileManagerProvider fileManager,
-    FileModel file,
-  ) async {
-    final isDesktop = MediaQuery.of(context).size.width >= 1000;
-    if (isDesktop && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-      await _showDesktopDownloadDialog(fileManager, [file]);
-    } else if (file.isFolder) {
-      final saveDir = await FileOperationDialogs.showDownloadLocationDialog(context);
-      if (saveDir == null || !mounted) return;
-      await _downloadAsArchive(fileManager, [file], customParentDir: saveDir);
-    } else {
-      final saveDir = await FileOperationDialogs.showDownloadLocationDialog(context);
-      if (saveDir == null || !mounted) return;
-      final downloadManager = Provider.of<DownloadManagerProvider>(context, listen: false);
-      final task = await downloadManager.addDownloadTask(
-        fileName: file.name,
-        fileUri: file.relativePath,
-        fileSize: file.size,
-        savePath: '$saveDir${Platform.pathSeparator}${file.name}',
-      );
-
-      if (task != null) {
-        if (context.mounted) {
-          ToastHelper.info('文件已在下载列表中');
-        }
-        return;
-      }
-
-      if (context.mounted) {
-        ToastHelper.info('开始下载，查看任务页');
-      }
-    }
-  }
-
-  Future<void> _downloadSelectedFiles(FileManagerProvider fileManager) async {
-    final selectedPaths = fileManager.selectedFiles;
-    if (selectedPaths.isEmpty) return;
-    final files = fileManager.files.where((f) => selectedPaths.contains(f.path)).toList();
-    final isDesktop = MediaQuery.of(context).size.width >= 1000;
-    if (isDesktop && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-      await _showDesktopDownloadDialog(fileManager, files);
-    } else if (files.length == 1 && !files.first.isFolder) {
-      final saveDir = await FileOperationDialogs.showDownloadLocationDialog(context);
-      if (saveDir == null || !mounted) return;
-      final file = files.first;
-      final downloadManager = Provider.of<DownloadManagerProvider>(context, listen: false);
-      final task = await downloadManager.addDownloadTask(
-        fileName: file.name,
-        fileUri: file.relativePath,
-        fileSize: file.size,
-        savePath: '$saveDir${Platform.pathSeparator}${file.name}',
-      );
-      if (!mounted) return;
-      if (task != null) {
-        ToastHelper.info('文件已在下载列表中');
-      } else {
-        ToastHelper.info('开始下载，查看任务页');
-      }
-    } else {
-      final saveDir = await FileOperationDialogs.showDownloadLocationDialog(context);
-      if (saveDir == null || !mounted) return;
-      await _downloadAsArchive(fileManager, files, customParentDir: saveDir);
-    }
-  }
-
-  Future<void> _exportSelectedDirectories(
-    FileManagerProvider fileManager,
-    List<FileModel> selectedFiles,
-  ) async {
-    final folders = selectedFiles.where((file) => file.isFolder).toList();
-    if (folders.isEmpty) {
-      ToastHelper.info('请选择文件夹后再导出目录');
-      return;
-    }
-    await FileOperationDialogs.showExportDirectoryDialog(
-      context,
-      fileManager,
-      folders,
-    );
-  }
-
-  Future<void> _downloadAsArchive(
-    FileManagerProvider fileManager,
-    List<FileModel> files, {
-    String? customParentDir,
-  }) async {
-    try {
-      final downloadManager = Provider.of<DownloadManagerProvider>(context, listen: false);
-      final uris = files.map((f) => f.path).toList();
-      final response = await FileService().getDownloadUrls(
-        uris: uris,
-        download: true,
-        archive: true,
-        contextHint: fileManager.contextHint,
-      );
-
-      final url = _extractFirstDownloadUrl(response);
-      if (url == null || url.isEmpty) {
-        if (mounted) ToastHelper.error('服务端没有返回下载链接');
-        return;
-      }
-
-      final archiveName = _archiveNameFor(files);
-      final archiveUri = files.length == 1
-          ? files.first.path
-          : 'archive:${DateTime.now().millisecondsSinceEpoch}:${uris.join('|')}';
-
-      final task = await downloadManager.addDownloadTask(
-        fileName: archiveName,
-        fileUri: archiveUri,
-        fileSize: 0,
-        savePath: customParentDir == null
-            ? null
-            : '$customParentDir${Platform.pathSeparator}$archiveName',
-        downloadUrl: url,
-        initialStatus: DownloadStatus.archiving,
-      );
-      if (!mounted) return;
-      if (task != null) {
-        ToastHelper.info('下载任务已存在');
-      } else {
-        ToastHelper.success('已添加压缩包下载任务');
-      }
-    } catch (e) {
-      if (mounted) ToastHelper.failure('添加下载任务失败: $e');
-    }
-  }
-
-  Future<void> _showDesktopDownloadDialog(
-    FileManagerProvider fileManager,
-    List<FileModel> files,
-  ) async {
-    final shouldArchive = files.length > 1 || files.any((f) => f.isFolder);
-    final downloadManager = Provider.of<DownloadManagerProvider>(
-      context,
-      listen: false,
-    );
-
-    final storedDir = await StorageService.instance.getString(
-      StorageKeys.downloadDefaultDirectory,
-    );
-    final defaultDirectory = await DownloadService().getDownloadDirectory();
-    if (!mounted) return;
-
-    String selectedDirectory = storedDir?.trim().isNotEmpty == true
-        ? storedDir!.trim()
-        : defaultDirectory.path;
-    bool setAsDefault = false;
-    final title = shouldArchive ? '下载为压缩包' : '下载文件';
-    final displayName = shouldArchive
-        ? '已选择 ${files.length} 项，将打包为 ZIP 压缩包下载'
-        : files.first.name;
-    final isFolder = files.length == 1 && files.first.isFolder;
-
-    final result = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        final theme = Theme.of(dialogContext);
-        final colorScheme = theme.colorScheme;
-
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) {
-            Future<void> pickDirectory() async {
-              final picked = await FilePicker.platform.getDirectoryPath(
-                dialogTitle: '选择下载保存位置',
-                initialDirectory: Directory(selectedDirectory).existsSync()
-                    ? selectedDirectory
-                    : defaultDirectory.path,
-              );
-              if (picked != null && picked.trim().isNotEmpty) {
-                setDialogState(() => selectedDirectory = picked.trim());
-              }
-            }
-
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(
-                horizontal: 32,
-                vertical: 28,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20), // 统一弹窗圆角
-              ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(26, 22, 26, 24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              title,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '关闭',
-                            onPressed: () => Navigator.of(
-                              dialogContext,
-                            ).pop(false),
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(
-                            isFolder
-                                ? Icons.folder_rounded
-                                : Icons.insert_drive_file_outlined,
-                            size: 28,
-                            color: isFolder
-                                ? const Color(0xFFFFB923)
-                                : colorScheme.primary,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (!shouldArchive) ...[
-                        const SizedBox(height: 6),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 40),
-                          child: Text(
-                            '${app_date_utils.DateUtils.formatFileSize(files.first.size)}  |  '
-                            '${app_date_utils.DateUtils.formatDateTime(files.first.updatedAt)}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.hintColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 22),
-                      InkWell(
-                        onTap: pickDirectory,
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          height: 46,
-                          decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.72),
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          child: Row(
-                            children: [
-                              Text(
-                                '下载到：',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: colorScheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  selectedDirectory,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Icon(
-                                Icons.folder_open_outlined,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      InkWell(
-                        onTap: () => setDialogState(
-                          () => setAsDefault = !setAsDefault,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Checkbox(
-                                value: setAsDefault,
-                                onChanged: (value) => setDialogState(
-                                  () => setAsDefault = value ?? false,
-                                ),
-                              ),
-                              Text(
-                                '设为默认路径',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      const Divider(height: 1),
-                      const SizedBox(height: 18),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          SizedBox(
-                            width: 120,
-                            height: 44,
-                            child: OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                              ),
-                              onPressed: () => Navigator.of(
-                                dialogContext,
-                              ).pop(false),
-                              child: const Text(
-                                '取消',
-                                style: TextStyle(fontSize: 15),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 120,
-                            height: 44,
-                            child: FilledButton(
-                              style: FilledButton.styleFrom(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                              ),
-                              onPressed: () => Navigator.of(
-                                dialogContext,
-                              ).pop(true),
-                              child: const Text(
-                                '下载',
-                                style: TextStyle(fontSize: 15),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    if (result != true || !mounted) return;
-
-    if (setAsDefault) {
-      await StorageService.instance.setString(
-        StorageKeys.downloadDefaultDirectory,
-        selectedDirectory,
-      );
-    }
-
-    if (shouldArchive) {
-      await _downloadAsArchive(
-        fileManager,
-        files,
-        customParentDir: selectedDirectory,
-      );
-    } else {
-      final file = files.first;
-      final task = await downloadManager.addDownloadTask(
-        fileName: file.name,
-        fileUri: file.relativePath,
-        fileSize: file.size,
-        savePath: '$selectedDirectory${Platform.pathSeparator}${file.name}',
-      );
-      if (!mounted) return;
-      if (task != null) {
-        ToastHelper.info('文件已在下载列表中');
-      } else {
-        ToastHelper.info('开始下载，查看任务页');
-      }
-    }
-  }
-
-  String? _extractFirstDownloadUrl(Map<String, dynamic> response) {
+  String? _extractFirstMobileDownloadUrl(Map<String, dynamic> response) {
     final direct = response['url'];
     if (direct is String && direct.isNotEmpty) return direct;
 
@@ -2257,11 +1044,12 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     return null;
   }
 
-  String _archiveNameFor(List<FileModel> files) {
+  String _mobileArchiveNameFor(List<FileModel> files) {
     if (files.length == 1) {
       final name = files.first.name.replaceAll(RegExp(r'[\\/:*?"<>|]+'), '_');
       return name.toLowerCase().endsWith('.zip') ? name : '$name.zip';
     }
+
     final now = DateTime.now();
     final stamp = [
       now.year.toString().padLeft(4, '0'),
@@ -2275,112 +1063,227 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     return '下载文件_$stamp.zip';
   }
 
-  Future<void> _openInBrowser(BuildContext context, FileModel file) async {
-    try {
-      final response = await FileService().getDownloadUrls(
-        uris: [file.relativePath],
-        download: true,
-      );
-
-      final urls = response['urls'] as List<dynamic>? ?? [];
-      if (urls.isNotEmpty) {
-        final urlData = urls[0] as Map<String, dynamic>;
-        final url = urlData['url'] as String;
-
-        final uri = Uri.parse(url);
-        if (await canLaunchUrl(uri)) {
-          await launchUrl(uri, mode: LaunchMode.platformDefault);
-        } else {
-          if (context.mounted) {
-            ToastHelper.error('无法打开链接: $uri');
-          }
-        }
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ToastHelper.failure('获取下载链接失败: $e');
-      }
-    }
-  }
-
-  void _openInCloudreveApp(BuildContext context, FileModel file) {
-    Navigator.of(context).pushNamed(
-      RouteNames.cloudreveFileApp,
-      arguments: {
-        'file': file,
-      },
-    );
-  }
-
-  // ignore: unused_element
-  Widget _buildDesktopTopBar(BuildContext context, FileManagerProvider fileManager) {
+  Widget _buildDesktopLayout(BuildContext context, NavigationProvider navProvider) {
     final theme = Theme.of(context);
-    final isAtRoot = fileManager.currentPath == '/';
-    final hasSelection = fileManager.hasSelection;
+    final authProvider = context.watch<AuthProvider>();
+    final user = authProvider.user;
+    final displayName = user?.nickname ?? '用户';
 
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.12)),
-        ),
-      ),
-      child: Row(
+    return Scaffold(
+      body: Row(
         children: [
-          if (!isAtRoot)
-            IconButton(
-              icon: const Icon(LucideIcons.chevronLeft, size: 20),
-              onPressed: () => fileManager.goBack(),
-              tooltip: '返回上一级',
-              visualDensity: VisualDensity.compact,
-            ),
-          Text(
-            isAtRoot ? '文件' : _decodePathSegment(
-              fileManager.currentPath.split('/').where((s) => s.isNotEmpty).last,
-            ),
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
+          _DesktopSidebarIntro(
+            skipAnimation: !_showIntroAnimation,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return NavigationRail(
+                  selectedIndex: navProvider.currentIndex,
+                  onDestinationSelected: _handleTabSelected,
+                  labelType: NavigationRailLabelType.none,
+                  leading: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Tooltip(
+                      message: '我的',
+                      preferBelow: false,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => navProvider.setIndex(_pages(_cachedShowSyncTab).length - 1),
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: navProvider.currentIndex == _pages(_cachedShowSyncTab).length - 1
+                                ? Border.all(
+                                    color: theme.colorScheme.primary,
+                                    width: 2.0,
+                                  )
+                                : null,
+                          ),
+                          child: UserAvatar(
+                            userId: user?.id ?? '',
+                            email: user?.email,
+                            displayName: displayName,
+                            radius: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  destinations: [
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: 0, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.layoutDashboard)),
+                      selectedIcon: _RailIconIntro(order: 0, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.layoutDashboard, weight: 700)),
+                      label: const Text('概览'),
+                    ),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: 1, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.folder)),
+                      selectedIcon: _RailIconIntro(order: 1, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.folder, weight: 700)),
+                      label: const Text('文件'),
+                    ),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(
+                        order: 2,
+                        skipAnimation: !_showIntroAnimation,
+                        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
+                          builder: (context, uploadManager, downloadManager, _) {
+                            final activeCount = uploadManager.activeCount + downloadManager.downloadingCount;
+                            return Badge(
+                              isLabelVisible: activeCount > 0,
+                              label: Text(activeCount > 99 ? '99+' : '$activeCount'),
+                              child: const Icon(LucideIcons.listChecks),
+                            );
+                          },
+                        ),
+                      ),
+                      selectedIcon: _RailIconIntro(
+                        order: 2,
+                        skipAnimation: !_showIntroAnimation,
+                        child: Consumer2<UploadManagerProvider, DownloadManagerProvider>(
+                          builder: (context, uploadManager, downloadManager, _) {
+                            final activeCount = uploadManager.activeCount + downloadManager.downloadingCount;
+                            return Badge(
+                              isLabelVisible: activeCount > 0,
+                              label: Text(activeCount > 99 ? '99+' : '$activeCount'),
+                              child: const Icon(LucideIcons.listChecks, weight: 700),
+                            );
+                          },
+                        ),
+                      ),
+                      label: const Text('任务'),
+                    ),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: 3, skipAnimation: !_showIntroAnimation, child: const Icon(Icons.storefront_outlined)),
+                      selectedIcon: _RailIconIntro(order: 3, skipAnimation: !_showIntroAnimation, child: const Icon(Icons.storefront)),
+                      label: const Text('商店'),
+                    ),
+                    if (_cachedShowSyncTab)
+                      NavigationRailDestination(
+                        icon: _RailIconIntro(
+                          order: 4,
+                          skipAnimation: !_showIntroAnimation,
+                          child: Consumer<SyncProvider>(
+                            builder: (context, sync, _) {
+                              final count = sync.activeWorkerCount;
+                              return Badge(
+                                isLabelVisible: count > 0,
+                                label: Text(count > 99 ? '99+' : '$count'),
+                                child: _buildSyncIcon(isSelected: false, size: 24),
+                              );
+                            },
+                          ),
+                        ),
+                        selectedIcon: _RailIconIntro(
+                          order: 4,
+                          skipAnimation: !_showIntroAnimation,
+                          child: Consumer<SyncProvider>(
+                            builder: (context, sync, _) {
+                              final count = sync.activeWorkerCount;
+                              return Badge(
+                                isLabelVisible: count > 0,
+                                label: Text(count > 99 ? '99+' : '$count'),
+                                child: _buildSyncIcon(isSelected: true, size: 24),
+                              );
+                            },
+                          ),
+                        ),
+                        label: const Text('同步'),
+                      ),
+                    NavigationRailDestination(
+                      icon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.user)),
+                      selectedIcon: _RailIconIntro(order: _cachedShowSyncTab ? 5 : 4, skipAnimation: !_showIntroAnimation, child: const Icon(LucideIcons.user, weight: 700)),
+                      label: const Text('我的'),
+                    ),
+                  ],
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      const Divider(indent: 12, endIndent: 12),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.share2,
+                        label: '我的分享',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.share),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.cloud,
+                        label: 'WebDAV',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.webdav),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.download,
+                        label: '离线下载',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.remoteDownload),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.trash2,
+                        label: '回收站',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.recycleBin),
+                      ),
+                      const Divider(indent: 12, endIndent: 12),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.settings,
+                        label: '设置',
+                        onTap: () => Navigator.of(context).pushNamed(RouteNames.settings),
+                      ),
+                      _buildSecondaryNavItem(
+                        context,
+                        icon: LucideIcons.logOut,
+                        label: '退出登录',
+                        onTap: () => _handleLogout(context),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
-          const Spacer(),
-          _buildDesktopAnimatedSelectionSlot(fileManager),
-          if (hasSelection) const SizedBox(width: 6),
-          if (!hasSelection)
-            DesktopActionButtons(
-              fileManager: fileManager,
-              hasSelection: false,
-              onShowCreateTextFile: () => _showCreateTextFileDialog(context, fileManager),
-            ),
+          const VerticalDivider(thickness: 1, width: 1),
+          Expanded(
+            child: _buildPageContent(context, navProvider.currentIndex),
+          ),
         ],
       ),
     );
   }
 
-  Future<void> _showCreateTextFileDialog(BuildContext context, FileManagerProvider fileManager) async {
+  Widget _buildSecondaryNavItem(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
     final theme = Theme.of(context);
-    final controller = TextEditingController(text: '新建文件.txt');
+    return InkWell(
+      onTap: onTap,
+      customBorder: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Tooltip(
+        message: label,
+        preferBelow: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+          child: Icon(icon, size: 22, color: theme.hintColor),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleLogout(BuildContext context) async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final fileManager = Provider.of<FileManagerProvider>(context, listen: false);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('新建文件'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: '文件名',
-            prefixIcon: const Icon(Icons.note_add_outlined),
-            filled: true,
-            fillColor: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-          ),
-          onSubmitted: (_) => Navigator.of(dialogContext).pop(true),
-        ),
+        title: const Text('退出登录'),
+        content: const Text('确定要退出登录吗？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -2389,212 +1292,22 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
-            child: const Text('创建'),
+            child: const Text('退出'),
           ),
         ],
       ),
     );
 
-    final name = controller.text.trim();
-    if (confirmed != true || name.isEmpty) return;
-
-    final base = fileManager.currentPath == '/' || fileManager.currentPath.isEmpty ? '' : fileManager.currentPath;
-    final uri = base.isEmpty ? '/$name' : base.endsWith('/') ? '$base$name' : '$base/$name';
-
-    try {
-      final response = await FileService().createFile(uri: uri, type: 'file', errOnConflict: true);
-      await fileManager.loadFiles(refresh: true);
-      if (!context.mounted) return;
-      ToastHelper.success('文件创建成功');
-
-      FileModel? newFile;
-      try {
-        newFile = FileModel.fromJson(response);
-      } catch (_) {
-        newFile = null;
+    if (confirmed == true) {
+      await authProvider.logout();
+      fileManager.clearFiles();
+      if (context.mounted) {
+        Navigator.of(context).pushNamedAndRemoveUntil(RouteNames.login, (route) => false);
       }
-      if (newFile == null) return;
-
-      await _promptOpenEditor(context, newFile, isNew: true);
-    } on ServerException catch (e) {
-      if (e.code == 40004) {
-        if (context.mounted) {
-          await _handleExistedOnCreate(context, uri, name);
-        }
-        return;
-      }
-      if (context.mounted) ToastHelper.failure('创建文件失败: ${e.message}');
-    } catch (e) {
-      if (context.mounted) ToastHelper.failure('创建文件失败: $e');
     }
-  }
-
-  Future<void> _handleExistedOnCreate(
-    BuildContext context,
-    String uri,
-    String name,
-  ) async {
-    FileModel? existing;
-    try {
-      final info = await FileService().getFileInfo(uri: uri);
-      existing = FileModel.fromJson(info);
-    } catch (_) {
-      existing = null;
-    }
-
-    if (!context.mounted) return;
-
-    final shouldOpen = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('文件已存在'),
-        content: Text('"$name" 已存在，是否直接打开编辑器编辑该文件？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            ),
-            child: const Text('打开编辑器'),
-          ),
-        ],
-      ),
-    );
-
-    if (shouldOpen != true || !context.mounted || existing == null) return;
-    await Navigator.of(context).pushNamed(
-      RouteNames.documentEditor,
-      arguments: existing,
-    );
-  }
-
-  Future<void> _promptOpenEditor(
-    BuildContext context,
-    FileModel file, {
-    required bool isNew,
-  }) async {
-    final openEditor = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('打开编辑器？'),
-        content: Text('是否立即打开编辑器编写 "${file.name}"？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('稍后'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            ),
-            child: const Text('打开编辑器'),
-          ),
-        ],
-      ),
-    );
-    if (openEditor != true || !context.mounted) return;
-    await Navigator.of(context).pushNamed(
-      RouteNames.documentEditor,
-      arguments: isNew
-          ? {'file': file, 'initialContent': ''}
-          : file,
-    );
-  }
-
-  Widget _buildDesktopFileList(BuildContext context) {
-    return Consumer<FileManagerProvider>(
-      builder: (context, fileManager, _) {
-        if (fileManager.isLoading) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (fileManager.errorMessage != null) {
-          return _buildErrorView(context, fileManager);
-        }
-        if (fileManager.files.isEmpty) {
-          return _buildRefreshableEmptyFolder(fileManager);
-        }
-        return fileManager.viewType == FileViewType.list
-            ? _buildListView(context, fileManager)
-            : _buildGridView(context, fileManager);
-      },
-    );
-  }
-}
-
-class _RollingSelectionCount extends StatefulWidget {
-  final int value;
-  final Color color;
-
-  const _RollingSelectionCount({
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  State<_RollingSelectionCount> createState() => _RollingSelectionCountState();
-}
-
-class _RollingSelectionCountState extends State<_RollingSelectionCount> {
-  bool _increasing = true;
-
-  @override
-  void initState() {
-    super.initState();
-  }
-
-  @override
-  void didUpdateWidget(covariant _RollingSelectionCount oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.value != oldWidget.value) {
-      _increasing = widget.value > oldWidget.value;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 18,
-      height: 18,
-      child: ClipRect(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            final begin = _increasing ? const Offset(0, 1) : const Offset(0, -1);
-            final outBegin = _increasing ? const Offset(0, -1) : const Offset(0, 1);
-            final isCurrent = child.key == ValueKey<int>(widget.value);
-            final tween = Tween<Offset>(
-              begin: isCurrent ? begin : outBegin,
-              end: Offset.zero,
-            );
-            return SlideTransition(
-              position: tween.animate(animation),
-              child: FadeTransition(opacity: animation, child: child),
-            );
-          },
-          child: Text(
-            '${widget.value}',
-            key: ValueKey<int>(widget.value),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: widget.color,
-              fontWeight: FontWeight.w800,
-              fontSize: 12,
-              height: 1.1,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
