@@ -224,8 +224,8 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
     BuildContext context,
     FileManagerProvider fileManager,
   ) {
-    // 修复：因为 AppShell 已经注入了悬浮底栏的高度，这里只需要读取全局安全区，加上常规的间距即可。
-    return MediaQuery.paddingOf(context).bottom + 24.0;
+    // 修复：加大底部留白，给悬浮栏和 FAB 留出足够空间（140 足够高了）
+    return MediaQuery.paddingOf(context).bottom + 140.0;
   }
 
   void _onScrollForSummaryCollapse() {
@@ -520,7 +520,15 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
         body: isDesktop ? _buildDesktopBody(context) : _buildBody(context),
         bottomNavigationBar: _buildBottomBar(context),
         endDrawer: _infoFile != null ? FileInfoPanel(file: _infoFile!) : null,
-        floatingActionButton: isDesktop ? null : _buildSpeedDialFAB(),
+        // 修复：把 FAB 抬高，防止被底部系统导航栏遮挡
+        floatingActionButton: isDesktop
+            ? null
+            : Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom + 16,
+                ),
+                child: _buildSpeedDialFAB(),
+              ),
       ),
     );
   }
@@ -551,7 +559,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
           }
 
           return AppBar(
-            centerTitle: false, // 修复：确保面包屑靠左，不被全局居中覆盖
+            centerTitle: false,
             title: _buildMobileBreadcrumb(context, fileManager),
             actions: _buildMobileActions(),
           );
@@ -2010,7 +2018,7 @@ class _FilesPageState extends State<FilesPage> with TickerProviderStateMixin {
                 vertical: 28,
               ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20), // 统一弹窗圆角
+                borderRadius: BorderRadius.circular(20),
               ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
