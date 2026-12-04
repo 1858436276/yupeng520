@@ -17,6 +17,7 @@ import 'credit_history_page.dart';
 import 'quick_access_settings_page.dart';
 import '../../../router/app_router.dart';
 import 'package:cloudreve4_flutter/mkw_packager/generated/update_config.dart' as mkw_update;
+import 'about_page.dart'; // 根据你的实际相对路径调整
 
 /// 设置主页
 class SettingsPage extends StatefulWidget {
@@ -146,31 +147,17 @@ class _SettingsPageState extends State<SettingsPage> {
             // Pro 功能区域（有数据时才显示）
             if (settings != null) ..._buildProSections(context, settings),
             _buildSection(
-              title: '关于',
-              children: [
-                if (mkw_update.mkwShowUpdateEntry) const ListTile(
-                  leading: Icon(Icons.info_outline),
-                  title: Text('应用名称'),
-                  subtitle: Text('小白云盘 V4.0'),
-                ),
-                if (mkw_update.mkwShowUpdateEntry) ListTile(
-                  leading: const Icon(Icons.tag),
-                  title: const Text('版本号'),
-                  subtitle: Text(_appVersion.isEmpty ? '加载中...' : _appVersion),
-                ),
-                const ListTile(
-                  leading: Icon(Icons.person_outline),
-                  title: Text('开发者'),
-                  subtitle: Text('余鹏 · qyudeng@aliyun.com'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            _buildLogoutButton(context, auth),
-            const SizedBox(height: 32),
-          ],
-        ),
-      ),
+  title: '关于',
+  children: [
+    ListTile(
+      leading: Icon(Icons.info_outline, color: theme.colorScheme.primary),
+      title: const Text('关于小白云盘', style: TextStyle(fontWeight: FontWeight.w500)),
+      subtitle: Text('版本 $_appVersion'),
+      trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+      onTap: () => _navigateTo(context, const AboutPage()),
+    ),
+  ],
+   ),
     );
   }
 
