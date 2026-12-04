@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
@@ -134,25 +133,23 @@ class SpeedDialFabState extends State<SpeedDialFab> {
               colorScheme: colorScheme,
               onTap: widget.onToggleViewType,
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4, right: 4),
-              child: AnimatedScale(
-                scale: _isFabExpanded ? 1.0 : 1.05,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeOutCubic,
-                child: _buildFabButton(
-                  isDark: isDark,
-                  colorScheme: colorScheme,
-                  onTap: () => setState(() => _isFabExpanded = !_isFabExpanded),
-                  child: AnimatedRotation(
-                    turns: _isFabExpanded ? 0.125 : 0,
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeOutCubic,
-                    child: Icon(
-                      LucideIcons.plus,
-                      color: colorScheme.primary,
-                      size: 24,
-                    ),
+            // 修改点：去掉主按钮底部的额外 padding，让展开项更贴近主按钮
+            AnimatedScale(
+              scale: _isFabExpanded ? 1.0 : 1.05,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOutCubic,
+              child: _buildFabButton(
+                isDark: isDark,
+                colorScheme: colorScheme,
+                onTap: () => setState(() => _isFabExpanded = !_isFabExpanded),
+                child: AnimatedRotation(
+                  turns: _isFabExpanded ? 0.125 : 0,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  child: Icon(
+                    LucideIcons.plus,
+                    color: colorScheme.primary,
+                    size: 24,
                   ),
                 ),
               ),
@@ -174,7 +171,8 @@ class SpeedDialFabState extends State<SpeedDialFab> {
     final staggerDelay = Duration(milliseconds: 50 * index);
 
     return AnimatedSlide(
-      offset: _isFabExpanded ? Offset.zero : const Offset(0, 1.2),
+      // 修改点：减小位移系数，配合紧凑间距
+      offset: _isFabExpanded ? Offset.zero : const Offset(0, 0.9),
       duration: const Duration(milliseconds: 250) + staggerDelay,
       curve: Curves.easeOutCubic,
       child: AnimatedOpacity(
@@ -186,11 +184,11 @@ class SpeedDialFabState extends State<SpeedDialFab> {
           duration: const Duration(milliseconds: 250) + staggerDelay,
           curve: Curves.easeOutCubic,
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 12, right: 4),
+            // 修改点：减小子项间距，让展开菜单整体下移贴近+号
+            padding: const EdgeInsets.only(bottom: 8, right: 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // 替代原本的毛玻璃，使用干净的背景色 + 极细描边
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
@@ -237,30 +235,33 @@ class SpeedDialFabState extends State<SpeedDialFab> {
     const size = 48.0;
     const radius = 24.0;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            // 使用 surface 材质带一点透明度，配合 blur 达到悬浮感
-            color: colorScheme.surface.withValues(alpha: isDark ? 0.85 : 0.9),
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.4),
-              width: 1,
-            ),
+    // 修改点：移除毛玻璃效果，改为浅灰纯色背景 + 阴影的风格
+    return Container(
+      width: size,
+      height: size,
+      margin: const EdgeInsets.all(4), // 预留阴影空间
+      decoration: BoxDecoration(
+        color: isDark ? Colors.grey.shade700 : Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.3),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.15),
+            blurRadius: 8,
+            spreadRadius: 1,
+            offset: const Offset(0, 2),
           ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(radius),
-              onTap: onTap,
-              child: Center(child: child),
-            ),
-          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: onTap,
+          child: Center(child: child),
         ),
       ),
     );
