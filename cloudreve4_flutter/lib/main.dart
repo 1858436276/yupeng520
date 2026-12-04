@@ -252,11 +252,15 @@ void main() async {
     ]);
   }
 
+  // 强制设置底部导航栏为白色，防止部分安卓机强制添加黑边
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.dark,
-      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.white, 
+      systemNavigationBarIconBrightness: Brightness.dark,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarContrastEnforced: false, // 核心：禁止系统自动计算对比度黑边
     ),
   );
 
@@ -389,7 +393,7 @@ class AppView extends StatelessWidget {
               ? WithForegroundTask(child: ErrorHandler(child: currentWidget))
               : ErrorHandler(child: currentWidget);
 
-          // 修复：强制获取当前主题的表面色作为系统导航栏背景，彻底解决黑边问题
+          // 动态获取主题色作为系统导航栏底色
           final currentTheme = themeProvider.isDark 
               ? themeProvider.buildDarkTheme() 
               : themeProvider.buildLightTheme();
@@ -397,9 +401,9 @@ class AppView extends StatelessWidget {
 
           final overlayStyle = SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
-            systemNavigationBarColor: systemNavColor, // 使用纯色背景，不再用透明
+            systemNavigationBarColor: systemNavColor,
             systemStatusBarContrastEnforced: false,
-            systemNavigationBarContrastEnforced: false, // 禁用系统强制对比度黑线
+            systemNavigationBarContrastEnforced: false, 
             statusBarIconBrightness: themeProvider.isDark
                 ? Brightness.light
                 : Brightness.dark,
