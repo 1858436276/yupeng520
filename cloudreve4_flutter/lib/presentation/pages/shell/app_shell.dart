@@ -31,7 +31,6 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
-// 核心路由和页面
 import '../../../router/app_router.dart';
 import '../files/files_page.dart';
 import '../overview/overview_page.dart';
@@ -492,12 +491,15 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   Widget _buildMobileLayout(BuildContext context, NavigationProvider navProvider) {
     final mediaQuery = MediaQuery.of(context);
     final bottomBarHeight = _getMobileBottomBarHeight(context);
+    final theme = Theme.of(context);
     
     final isKeyboardVisible = mediaQuery.viewInsets.bottom > 0;
     final extraBottomPadding = isKeyboardVisible ? 0.0 : (bottomBarHeight + 8.0);
 
     return Scaffold(
       extendBody: true,
+      // 确保 Scaffold 有背景色，这样系统底栏透出来也是对的颜色
+      backgroundColor: theme.colorScheme.surface,
       body: MediaQuery(
         data: mediaQuery.copyWith(
           padding: mediaQuery.padding.copyWith(bottom: extraBottomPadding),
