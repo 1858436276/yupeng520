@@ -10,15 +10,17 @@ import '../../widgets/toast_helper.dart';
 // ============================================================
 class _Links {
   static const String repo = 'https://github.com/yupeng520/cloudreve4_flutter';
-  static const String official = 'https://your-domain.com';
+  static const String official = 'https://ntnt1.yupeng521.top/733';
   static const String email = 'qyudeng@aliyun.com';
 }
 
 class _Compliance {
   /// 工信部 App 备案号
   static const String appRecord = '渝ICP备20260808-185号-1A';
+
   /// 网站 ICP 备案号
   static const String icp = '渝ICP备202608802号';
+
   /// 软件著作权登记号
   static const String copyrightNo = '2026SR0781592';
 }
@@ -186,86 +188,93 @@ class _AboutPageState extends State<AboutPage> {
       backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                child: Row(
-                  children: [
-                    Icon(LucideIcons.package, size: 18, color: scheme.primary),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        '第三方 SDK 与开源组件',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+        return SafeArea(
+          top: false, // 只处理底部安全区，避免被系统导航栏遮挡
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.package, size: 18, color: scheme.primary),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          '第三方 SDK 与开源组件',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  child: Text(
+                    '以下为本应用实际集成的组件，均仅用于实现对应功能。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: scheme.onSurfaceVariant,
                     ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: Text(
-                  '以下为本应用实际集成的组件，均仅用于实现对应功能。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.5,
-                    color: scheme.onSurfaceVariant,
                   ),
                 ),
-              ),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                  itemCount: _sdkList.length,
-                  separatorBuilder: (_, __) => Divider(
-                    height: 24,
-                    color: scheme.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                  itemBuilder: (_, index) {
-                    final item = _sdkList[index];
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.name,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          item.purpose,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.5,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        InkWell(
-                          onTap: () => _launchUrl(item.url),
-                          child: Text(
-                            item.url,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: scheme.primary,
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    itemCount: _sdkList.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 24,
+                      color: scheme.outlineVariant.withValues(alpha: 0.4),
+                    ),
+                    itemBuilder: (_, index) {
+                      final item = _sdkList[index];
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                          const SizedBox(height: 4),
+                          Text(
+                            item.purpose,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.5,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          InkWell(
+                            onTap: () => _launchUrl(item.url),
+                            child: Text(
+                              item.url,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -280,35 +289,41 @@ class _AboutPageState extends State<AboutPage> {
       backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return FractionallySizedBox(
-          heightFactor: 0.9,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                   child: Text(
-                    content,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.8,
-                      color: scheme.onSurface,
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-              ),
-            ],
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    child: Text(
+                      content,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.8,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -469,8 +484,7 @@ class _AboutPageState extends State<AboutPage> {
                       _Links.email,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing:
-                        Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
                     onTap: () => _copyToClipboard(_Links.email, '邮箱'),
                   ),
                 ],
@@ -495,8 +509,7 @@ class _AboutPageState extends State<AboutPage> {
                       _Compliance.appRecord,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing:
-                        Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
                     onTap: () =>
                         _copyToClipboard(_Compliance.appRecord, '应用备案号'),
                   ),
@@ -506,16 +519,15 @@ class _AboutPageState extends State<AboutPage> {
                     color: colorScheme.outlineVariant.withValues(alpha: 0.3),
                   ),
                   ListTile(
-                    leading: Icon(LucideIcons.globe2,
-                        color: colorScheme.primary),
+                    leading:
+                        Icon(LucideIcons.globe2, color: colorScheme.primary),
                     title: const Text('ICP 备案号',
                         style: TextStyle(fontWeight: FontWeight.w500)),
                     subtitle: Text(
                       _Compliance.icp,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing:
-                        Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
                     onTap: () => _copyToClipboard(_Compliance.icp, 'ICP 备案号'),
                   ),
                   Divider(
@@ -532,8 +544,7 @@ class _AboutPageState extends State<AboutPage> {
                       _Compliance.copyrightNo,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing:
-                        Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
                     onTap: () =>
                         _copyToClipboard(_Compliance.copyrightNo, '软件著作权'),
                   ),
@@ -583,8 +594,7 @@ class _AboutPageState extends State<AboutPage> {
                     color: colorScheme.outlineVariant.withValues(alpha: 0.3),
                   ),
                   ListTile(
-                    leading:
-                        Icon(LucideIcons.globe, color: colorScheme.primary),
+                    leading: Icon(LucideIcons.globe, color: colorScheme.primary),
                     title: const Text('官方网站',
                         style: TextStyle(fontWeight: FontWeight.w500)),
                     trailing:
