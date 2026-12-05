@@ -7,8 +7,6 @@ import secrets
 import subprocess
 import sys
 import tempfile
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from nacl.public import PublicKey, SealedBox
@@ -211,20 +209,24 @@ def main():
             repository,
             api_url,
         )
-    except Exception:
-        keystore_path.unlink(missing_ok=True)
-        raise
+        print(
+            "Generated a new Android signing key and saved it as "
+            "the ANDROID_SIGNING_BUNDLE repository secret."
+        )
+    except Exception as error:
+        # The build can continue with a one-run signing key. Persistence
+        # requires a PAT stored as KEYSTORE_SECRET_TOKEN with secret access.
+        print(
+            "::warning::Could not persist ANDROID_SIGNING_BUNDLE. "
+            f"The APK will build with a temporary key; {error}",
+            file=sys.stderr,
+        )
 
     keystore_path.write_bytes(
         base64.b64decode(bundle["keystore_base64"])
     )
 
     write_key_properties(bundle, keystore_path)
-
-    print(
-        "Generated a new Android signing key and saved it as "
-        "the ANDROID_SIGNING_BUNDLE repository secret."
-    )
 
 
 if __name__ == "__main__":
@@ -233,4 +235,3 @@ if __name__ == "__main__":
     except Exception as error:
         print(f"::error::{error}", file=sys.stderr)
         raise SystemExit(1)
-        
