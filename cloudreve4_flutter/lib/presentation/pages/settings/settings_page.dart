@@ -1,6 +1,15 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:dio/dio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:open_file/open_file.dart';
+import 'package:permission_handler/permission_handler.dart';
+
 import '../../../data/models/user_model.dart';
 import '../../../data/models/user_setting_model.dart';
 import '../../../services/user_setting_service.dart';
@@ -30,11 +39,22 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   String _appVersion = '';
+  int _currentBuild = 0;
+  bool _isCheckingUpdate = false;
+  bool _isDownloadingApp = false;
+
+  String? _ignoredVersion;
+  static const String _prefKeyIgnoredVersion = 'ignored_app_version';
+
+  // ================= 请替换为您真实的 API 接口 =================
+  static const String _apiUrl = 'https://ntnt1.yupeng521.top/733/1.json'; 
+  // ==========================================================
 
   @override
   void initState() {
     super.initState();
     _loadAppVersion();
+    _loadIgnoredVersion();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<UserSettingProvider>().loadAll();
     });
@@ -43,13 +63,228 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _loadAppVersion() async {
     try {
       final info = await PackageInfo.fromPlatform();
-      if (mounted) setState(() => _appVersion = info.version);
+      if (mounted) {
+        setState(() {
+          _appVersion = info.version;
+          _currentBuild = int.tryParse(info.buildNumber) ?? 0;
+        });
+      }
     } catch (_) {}
+  }
+
+  Future<void> _loadIgnoredVersion() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _ignoredVersion = prefs.getString(_prefKeyIgnoredVersion);
+      });
+    }
   }
 
   Future<void> _refresh() async {
     await context.read<UserSettingProvider>().loadAll();
   }
+
+  // ================= 检测版本更新逻辑 =================
+  
+  Future<void> _checkUpdate({bool isManual = true}) async {
+    if (_isCheckingUpdate) return;
+    if (isManual) setState(() => _isCheckingUpdate = true);
+
+    try {
+      final response = await Dio().get(
+        _apiUrl,
+        queryParameters: {'platform': defaultTargetPlatform.name.toLowerCase()},
+        options: Options(connectTimeout: const Duration(seconds: 5), receiveTimeout: const Duration(seconds: 5)),
+      );
+
+      if (response.data == null || response.data['code'] != 0) {
+        throw Exception('服务端返回异常');
+      }
+
+      final Map<String, dynamic> data = response.data['data'];
+      final String latestVersion = data['version'] ?? _appVersion;
+      final int latestBuild = data['build_number'] ?? _currentBuild;
+      final bool forceUpdate = data['force_update'] ?? false;
+      final String updateType = data['update_type'] ?? 'external';
+      final String downloadUrl = data['download_url'] ?? '';
+      final String updateLog = data['changelog'] ?? '暂无更新说明';
+
+      final hasUpdate = _isNewVersionAvailable(_appVersion, _currentBuild, latestVersion, latestBuild);
+
+      if (hasUpdate) {
+        if (!isManual && _ignoredVersion == latestVersion) return;
+        
+        if (mounted) {
+          _showUpdateDialog(
+            newVersion: latestVersion,
+            log: updateLog,
+            url: downloadUrl,
+            updateType: updateType,
+            forceUpdate: forceUpdate,
+          );
+        }
+      } else {
+        if (isManual && mounted) {
+          ToastHelper.success('当前已是最新版本 V$_appVersion');
+        }
+      }
+    } catch (e) {
+      if (isManual && mounted) {
+        ToastHelper.failure('检查更新失败: 请检查网络连接');
+      }
+    } finally {
+      if (isManual && mounted) setState(() => _isCheckingUpdate = false);
+    }
+  }
+
+  bool _isNewVersionAvailable(String curVer, int curBuild, String srvVer, int srvBuild) {
+    if (srvBuild > curBuild) return true;
+    if (srvBuild < curBuild) return false;
+    
+    final v1 = curVer.split('.').map(int.tryParse).whereType<int>().toList();
+    final v2 = srvVer.split('.').map(int.tryParse).whereType<int>().toList();
+    for (int i = 0; i < 3; i++) {
+      final v1Part = i < v1.length ? v1[i] : 0;
+      final v2Part = i < v2.length ? v2[i] : 0;
+      if (v2Part > v1Part) return true;
+      if (v2Part < v1Part) return false;
+    }
+    return false;
+  }
+
+  void _showUpdateDialog({
+    required String newVersion,
+    required String log,
+    required String url,
+    required String updateType,
+    required bool forceUpdate,
+  }) {
+    showDialog(
+      context: context,
+      barrierDismissible: !forceUpdate,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Icon(Icons.system_update, color: Theme.of(ctx).colorScheme.primary),
+            const SizedBox(width: 8),
+            const Text('发现新版本'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('最新版本：V$newVersion', style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Text(log, style: const TextStyle(height: 1.5)),
+          ],
+        ),
+        actions: [
+          if (!forceUpdate)
+            TextButton(
+              onPressed: () async {
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.setString(_prefKeyIgnoredVersion, newVersion);
+                _ignoredVersion = newVersion;
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: const Text('以后再说', style: TextStyle(color: Colors.grey)),
+            ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _executeUpdate(url, updateType);
+            },
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
+            child: const Text('立即更新'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _executeUpdate(String url, String type) async {
+    if (type == 'in_app') {
+      if (_isDownloadingApp) return;
+      
+      // 1. 权限申请
+      if (Platform.isAndroid) {
+        var status = await Permission.requestInstallPackages.status;
+        if (status.isDenied) {
+          status = await Permission.requestInstallPackages.request();
+        }
+        if (status.isPermanentlyDenied) {
+          ToastHelper.error('请前往设置允许安装未知应用');
+          openAppSettings();
+          return;
+        }
+        if (!status.isGranted) {
+          ToastHelper.error('未获得安装权限，无法更新');
+          return;
+        }
+      }
+
+      _isDownloadingApp = true;
+
+      // 2. 弹出下载进度
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            content: Row(
+              children: const [
+                CircularProgressIndicator(),
+                SizedBox(width: 20),
+                Expanded(child: Text('正在下载最新版本，请稍候...')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      try {
+        Directory? dir = Platform.isAndroid ? await getExternalStorageDirectory() : await getTemporaryDirectory();
+        if (dir == null) throw Exception('无法获取存储路径');
+        
+        String ext = Platform.isAndroid ? '.apk' : (Platform.isWindows ? '.exe' : '.dmg');
+        final savePath = '${dir.path}/update_${DateTime.now().millisecondsSinceEpoch}$ext';
+
+        final dio = Dio();
+        await dio.download(url, savePath);
+
+        if (mounted) Navigator.of(context).pop(); // 关闭弹窗
+        _isDownloadingApp = false;
+
+        // 3. 调起安装
+        final result = await OpenFile.open(savePath);
+        if (result.type != ResultType.done) {
+          ToastHelper.error('无法自动唤起安装程序，文件已保存至: $savePath');
+        }
+      } catch (e) {
+        if (mounted) Navigator.of(context).pop();
+        _isDownloadingApp = false;
+        ToastHelper.failure('下载失败: $e');
+      }
+    } else {
+      final uri = Uri.tryParse(url);
+      if (uri != null) {
+        try {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        } catch (e) {
+          ToastHelper.failure('无法打开下载链接');
+        }
+      }
+    }
+  }
+
+  // ================= 页面构建 =================
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +326,6 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       body: DesktopConstrained(
         child: ListView(
-          // 避让悬浮底栏
           padding: EdgeInsets.only(
             top: 8,
             bottom: MediaQuery.paddingOf(context).bottom + 24,
@@ -99,6 +333,7 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             _buildProfileCard(context, user, settings, capacity),
             const SizedBox(height: 8),
+            
             _buildSection(
               title: '账户与安全',
               children: [
@@ -116,6 +351,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
+            
             _buildSection(
               title: '偏好',
               children: [
@@ -147,15 +383,27 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
               ],
             ),
-            // Pro 功能区域（有数据时才显示）
+
+            // Pro 功能区域
             if (settings != null) ..._buildProSections(context, settings),
+
             _buildSection(
               title: '关于',
               children: [
                 ListTile(
+                  leading: _isCheckingUpdate 
+                      ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(Icons.system_update_outlined, color: theme.colorScheme.primary),
+                  title: const Text('检测更新', style: TextStyle(fontWeight: FontWeight.w500)),
+                  subtitle: Text('当前版本 V$_appVersion${_currentBuild > 0 ? " ($_currentBuild)" : ""}'),
+                  trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                  onTap: _isCheckingUpdate ? null : () => _checkUpdate(isManual: true),
+                ),
+                const Divider(height: 1, indent: 56),
+                ListTile(
                   leading: Icon(Icons.info_outline, color: theme.colorScheme.primary),
                   title: const Text('关于小白云盘', style: TextStyle(fontWeight: FontWeight.w500)),
-                  subtitle: Text('版本 $_appVersion'),
+                  subtitle: const Text('开发者、开源协议与合规信息'),
                   trailing: const Icon(Icons.chevron_right, color: Colors.grey),
                   onTap: () => _navigateTo(context, const AboutPage()),
                 ),
@@ -167,7 +415,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// Pro 功能区域（存储包、积分、会员）
   List<Widget> _buildProSections(BuildContext context, UserSettingModel settings) {
     final sections = <Widget>[];
     final hasStoragePacks = settings.storagePacks.isNotEmpty;
@@ -189,19 +436,13 @@ class _SettingsPageState extends State<SettingsPage> {
       }
 
       if (hasStoragePacks) {
-        final totalSize =
-            settings.storagePacks.fold<int>(0, (sum, p) => sum + p.size);
+        final totalSize = settings.storagePacks.fold<int>(0, (sum, p) => sum + p.size);
         children.add(ListTile(
           leading: const Icon(Icons.inventory_2_outlined),
           title: const Text('存储包'),
-          subtitle: Text(
-            '${_formatBytes(totalSize)} · ${settings.storagePacks.length} 个',
-          ),
+          subtitle: Text('${_formatBytes(totalSize)} · ${settings.storagePacks.length} 个'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => _navigateTo(
-            context,
-            StoragePacksPage(packs: settings.storagePacks),
-          ),
+          onTap: () => _navigateTo(context, StoragePacksPage(packs: settings.storagePacks)),
         ));
       }
 
@@ -364,23 +605,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildLogoutButton(BuildContext context, AuthProvider auth) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: OutlinedButton.icon(
-        onPressed: () => _confirmLogout(context, auth),
-        icon: Icon(Icons.logout, color: theme.colorScheme.error),
-        label: Text('退出登录', style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600)),
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 50),
-          side: BorderSide(color: theme.colorScheme.error.withValues(alpha: 0.3)),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        ),
-      ),
-    );
-  }
-
   String _securitySubtitle(UserSettingModel? settings) {
     if (settings == null) return '';
     final items = <String>[];
@@ -389,76 +613,6 @@ class _SettingsPageState extends State<SettingsPage> {
     return items.isEmpty ? '密码、2FA' : items.join('、');
   }
 
-  // ---- 存储包 ----
-  String _storagePackSummary(List<StoragePack> packs) {
-    final total = packs.fold<int>(0, (sum, p) => sum + p.size);
-    return '共 ${_formatBytes(total)} · ${packs.length} 个存储包';
-  }
-
-  void _showStoragePacks(BuildContext context, List<StoragePack> packs) {
-    final theme = Theme.of(context);
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: theme.colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.5,
-        minChildSize: 0.3,
-        maxChildSize: 0.8,
-        expand: false,
-        builder: (ctx, controller) => ListView(
-          controller: controller,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text('存储包', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-            ),
-            ...packs.map((pack) => Card(
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 12),
-              color: theme.colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(pack.name, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                        Text(_formatBytes(pack.size), style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '激活: ${_formatDate(pack.activeSince)}'
-                      '${pack.expireAt != null ? " · 到期: ${_formatDate(pack.expireAt!)}" : " · 永久"}',
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
-                    ),
-                    if (pack.isExpired) ...[
-                      const SizedBox(height: 6),
-                      Text('已过期', style: TextStyle(color: theme.colorScheme.error, fontSize: 12, fontWeight: FontWeight.bold)),
-                    ],
-                  ],
-                ),
-              ),
-            )),
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ---- 取消会员 ----
   Future<void> _cancelMembership(BuildContext context) async {
     final theme = Theme.of(context);
     final confirmed = await showDialog<bool>(
@@ -497,35 +651,6 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!context.mounted) return;
     if (mounted) {
       context.read<UserSettingProvider>().loadAll();
-    }
-  }
-
-  Future<void> _confirmLogout(BuildContext context, AuthProvider auth) async {
-    final theme = Theme.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('退出登录'),
-        content: const Text('确定要退出当前账号吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: theme.colorScheme.error,
-              foregroundColor: theme.colorScheme.onError,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            ),
-            child: const Text('退出'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
-      await auth.logout();
-      if (!context.mounted) return;
-      Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
     }
   }
 
