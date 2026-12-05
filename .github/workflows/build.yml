@@ -193,16 +193,36 @@ jobs:
 
           cat android/local.properties
 
-      - name: Install signing script dependency
-        run: sudo apt-get install -y python3-nacl
+      - name: Generate temporary signing keystore
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/temp-release.keystore"
+          STORE_PASS="$(openssl rand -hex 16)"
+          KEY_ALIAS="tempkey"
 
-      - name: Restore or create persistent Android signing key
-        env:
-          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
-          KEYSTORE_SECRET_TOKEN: ${{ secrets.KEYSTORE_SECRET_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_API_URL: ${{ github.api_url }}
-        run: python3 ../.github/scripts/setup_android_signing.py
+          keytool -genkeypair \
+            -keystore "$KEYSTORE_PATH" \
+            -storetype PKCS12 \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "$STORE_PASS" \
+            -keypass "$STORE_PASS" \
+            -dname "CN=Cloudreve4 Temporary, OU=CI, O=Cloudreve, L=Unknown, ST=Unknown, C=CN"
+
+          cat > android/key.properties <<EOF
+          storePassword=$STORE_PASS
+          keyPassword=$STORE_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=$KEYSTORE_PATH
+          EOF
+
+          echo "=== key.properties ==="
+          cat android/key.properties
+
+          echo \
+            "> 本次构建使用一次性临时签名，APK 签名指纹与历史版本不同，升级前请先卸载旧版。" \
+            >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build APK
         env:
@@ -229,6 +249,28 @@ jobs:
           done
 
           ls -la build/app/outputs/flutter-apk/
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER="$(
+            find "$ANDROID_HOME/build-tools" -name apksigner |
+              sort |
+              tail -1
+          )"
+
+          echo "Using: $APKSIGNER"
+
+          for apk in build/app/outputs/flutter-apk/*.apk
+          do
+            [ -e "$apk" ] || continue
+
+            echo "=== ${apk##*/} ==="
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
+
+          echo \
+            "签名校验完成，请确认证书主体为 CN=Cloudreve4 Temporary；若出现 CN=Android Debug 说明签名未生效。" \
+            >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare version changelog
         env:
