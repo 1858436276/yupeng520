@@ -7,6 +7,8 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from nacl.public import PublicKey, SealedBox
@@ -118,7 +120,8 @@ def save_signing_bundle(bundle, token, repository, api_url):
     if not token:
         raise RuntimeError(
             "ANDROID_SIGNING_BUNDLE is missing and KEYSTORE_SECRET_TOKEN "
-            "is not configured."
+            "is not configured. Add a fine-grained PAT with repository "
+            "Actions secrets write permission as KEYSTORE_SECRET_TOKEN."
         )
 
     repository_api = f"{api_url.rstrip('/')}/repos/{repository}"
@@ -202,31 +205,25 @@ def main():
 
     bundle = create_signing_bundle()
 
-    try:
-        save_signing_bundle(
-            bundle,
-            os.environ.get("KEYSTORE_SECRET_TOKEN", ""),
-            repository,
-            api_url,
-        )
-        print(
-            "Generated a new Android signing key and saved it as "
-            "the ANDROID_SIGNING_BUNDLE repository secret."
-        )
-    except Exception as error:
-        # The build can continue with a one-run signing key. Persistence
-        # requires a PAT stored as KEYSTORE_SECRET_TOKEN with secret access.
-        print(
-            "::warning::Could not persist ANDROID_SIGNING_BUNDLE. "
-            f"The APK will build with a temporary key; {error}",
-            file=sys.stderr,
-        )
+    # Do not build or publish with an ephemeral key: future releases would
+    # have a different signing identity and could not update this install.
+    save_signing_bundle(
+        bundle,
+        os.environ.get("KEYSTORE_SECRET_TOKEN", ""),
+        repository,
+        api_url,
+    )
 
     keystore_path.write_bytes(
         base64.b64decode(bundle["keystore_base64"])
     )
 
     write_key_properties(bundle, keystore_path)
+
+    print(
+        "Generated a new Android signing key and saved it as "
+        "the ANDROID_SIGNING_BUNDLE repository secret."
+    )
 
 
 if __name__ == "__main__":
