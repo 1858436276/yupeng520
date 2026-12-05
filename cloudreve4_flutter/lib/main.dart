@@ -220,7 +220,7 @@ void main() async {
 
     await DesktopService.instance.initialize();
 
-    // 新增：桌面端窗口透明与隐藏系统标题栏配置（透出壁纸的关键）
+    // 桌面端窗口透明与隐藏系统标题栏配置（透出壁纸的关键）
     await windowManager.waitUntilReadyToShow(
       const WindowOptions(
         backgroundColor: Colors.transparent,
@@ -365,36 +365,33 @@ class AppView extends StatelessWidget {
           Widget currentWidget = child;
 
           if (Platform.isWindows || Platform.isLinux) {
-            // 新增：桌面端全局液态玻璃包裹，实现全局磨砂与透出壁纸
+            // 移除巨大的 BackdropFilter，改用高级半透明纯色，性能好且能透壁纸
             currentWidget = ClipRRect(
-              borderRadius: BorderRadius.circular(12), // 窗口圆角
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20), // 液态玻璃磨砂感
-                child: Material(
-                  color: themeProvider.isDark
-                      ? Colors.black.withValues(alpha: 0.4) // 深色模式偏冷蓝、更透
-                      : Colors.white.withValues(alpha: 0.6), // 浅色模式更透
-                  child: ListenableBuilder(
-                    listenable: Listenable.merge([
-                      videoFullscreenNotifier,
-                      isOnLoginPage,
-                    ]),
-                    builder: (context, child) {
-                      if (videoFullscreenNotifier.value || isOnLoginPage.value) {
-                        return child!;
-                      }
-                      return Column(
-                        children: [
-                          const SizedBox(
-                            height: 32,
-                            child: DragToMoveArea(child: DesktopTitleBar()),
-                          ),
-                          Expanded(child: child!),
-                        ],
-                      );
-                    },
-                    child: currentWidget,
-                  ),
+              borderRadius: BorderRadius.circular(12), 
+              child: Material(
+                color: themeProvider.isDark
+                    ? const Color(0xFF121212).withValues(alpha: 0.88) 
+                    : Colors.white.withValues(alpha: 0.92),
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([
+                    videoFullscreenNotifier,
+                    isOnLoginPage,
+                  ]),
+                  builder: (context, child) {
+                    if (videoFullscreenNotifier.value || isOnLoginPage.value) {
+                      return child!;
+                    }
+                    return Column(
+                      children: [
+                        const SizedBox(
+                          height: 32,
+                          child: DragToMoveArea(child: DesktopTitleBar()),
+                        ),
+                        Expanded(child: child!),
+                      ],
+                    );
+                  },
+                  child: currentWidget,
                 ),
               ),
             );
