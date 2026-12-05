@@ -19,6 +19,32 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          import re
+          from pathlib import Path
+
+          pubspec = Path('pubspec.yaml').read_text(encoding='utf-8')
+          match = re.search(r'^version:\s*([^\s]+)', pubspec, re.MULTILINE)
+          if not match:
+              raise SystemExit('Could not read version from pubspec.yaml')
+
+          app_version, separator, build_number = match.group(1).partition('+')
+          ref = os.environ.get('GITHUB_REF_NAME', '')
+          version = ref[1:] if ref.startswith('v') else app_version
+          if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', version):
+              raise SystemExit(f'Invalid release version: {version}')
+          if not separator:
+              build_number = os.environ.get('GITHUB_RUN_NUMBER', '1')
+
+          print(f'name={version}')
+          print(f'build_number={build_number}')
+          PY
+
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
         with:
@@ -111,24 +137,64 @@ jobs:
           printf 'storePassword=cloudreve123\nkeyPassword=cloudreve123\nkeyAlias=release\nstoreFile=%s\n' "$RUNNER_TEMP/release.keystore" > android/key.properties
 
       - name: Build APK
+        env:
+          APP_VERSION: ${{ steps.version.outputs.name }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
         run: |
-          flutter build apk --release --split-per-abi
+          flutter build apk --release --split-per-abi --build-name="$APP_VERSION" --build-number="$BUILD_NUMBER"
+          for apk in build/app/outputs/flutter-apk/*.apk; do
+            [ -e "$apk" ] || continue
+            filename="${apk##*/}"
+            abi="${filename#app-}"
+            abi="${abi%-release.apk}"
+            mv "$apk" "build/app/outputs/flutter-apk/cloudreve4-v${APP_VERSION}-${abi}.apk"
+          done
           ls -la build/app/outputs/flutter-apk/
 
-      # ===== 唯一上传出口：直接挂到 Release，附件即原始 APK =====
+      - name: Prepare version changelog
+        env:
+          APP_VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          changelog = Path('../CHANGELOG.md').read_text(encoding='utf-8')
+          version = os.environ['APP_VERSION']
+          headings = list(re.finditer(r'^## \[([^\]]+)\].*$', changelog, re.MULTILINE))
+          selected = next((item for item in headings if item.group(1) in (f'v{version}', version)), None)
+
+          if selected:
+              end = next((item.start() for item in headings if item.start() > selected.start()), len(changelog))
+              notes = changelog[selected.start():end].strip()
+          else:
+              unreleased = next((item for item in headings if item.group(1).lower() == 'unreleased'), None)
+              if unreleased:
+                  end = next((item.start() for item in headings if item.start() > unreleased.start()), len(changelog))
+                  notes = changelog[unreleased.start():end].strip()
+                  notes += f'\n\n> 未找到 v{version} 的专属日志，当前展示 Unreleased 内容。'
+              else:
+                  notes = f'## v{version}\n\n此版本暂无对应更新日志。'
+
+          Path('release-notes.md').write_text(notes + '\n', encoding='utf-8')
+          print(notes)
+          PY
+
       - name: Publish APK to Release
         uses: ncipollo/release-action@v1
         with:
           artifacts: cloudreve4_flutter/build/app/outputs/flutter-apk/*.apk
+          bodyFile: cloudreve4_flutter/release-notes.md
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true
           replacesArtifacts: true
           commit: ${{ github.sha }}
-          tag: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'manual-build' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Manual build (latest APK)' }}
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          tag: v${{ steps.version.outputs.name }}
+          name: v${{ steps.version.outputs.name }}
+          prerelease: false
 
       - name: Show download link
         run: |
-          echo "### APK 下载地址" >> $GITHUB_STEP_SUMMARY
-          echo "${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'manual-build' }}" >> $GITHUB_STEP_SUMMARY
+          echo "### APK 下载地址（v${{ steps.version.outputs.name }}）" >> $GITHUB_STEP_SUMMARY
+          echo "${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ steps.version.outputs.name }}" >> $GITHUB_STEP_SUMMARY
