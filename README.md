@@ -1,6 +1,6 @@
 # 小白云盘 App
 
-一款基于 **Flutter + Rust** 构建的 Cloudreve v4 跨平台网盘客户端，支持 Android、Windows 和 Linux。项目提供文件管理、上传下载、媒体预览、云端分享与多平台同步等能力，帮助你更方便地访问和管理自己的 Cloudreve 网盘。
+一款基于 **Flutter + Rust** 构建的 小白云盘跨平台网盘客户端，支持 Android、Windows 和 Linux。项目提供文件管理、上传下载、媒体预览、云端分享与多平台同步等能力，帮助你更方便地访问和管理自己的 小白 网盘。
 
 ## 项目亮点
 
