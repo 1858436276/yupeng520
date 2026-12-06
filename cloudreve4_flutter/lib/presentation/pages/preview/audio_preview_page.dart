@@ -593,6 +593,8 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
   // ───────────────────────── 底栏 (一致风格) ─────────────────────────
 
   Widget _buildBottomBar() {
+    final controller = MusicPlayerController.instance;
+
     return Container(
       margin: const EdgeInsets.only(top: 20, bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -605,15 +607,32 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 进度条与时间
-          Row(
-            children: [
-              _timeLabel(_formatDuration(Duration(milliseconds: _dragging ? _dragPositionMs.round() : _player.state.position.inMilliseconds))),
-              const SizedBox(width: 12),
-              Expanded(child: _buildProgress()),
-              const SizedBox(width: 12),
-              _timeLabel(_formatDuration(_player.state.duration)),
-            ],
+          // 【修复】将进度条与时间文本包裹在监听 position 的 StreamBuilder 中
+          StreamBuilder<Duration>(
+            stream: _player.stream.position,
+            initialData: _player.state.position,
+            builder: (context, posSnapshot) {
+              final position = posSnapshot.data ?? Duration.zero;
+              return StreamBuilder<Duration>(
+                stream: _player.stream.duration,
+                initialData: _player.state.duration,
+                builder: (context, durSnapshot) {
+                  final duration = durSnapshot.data ?? Duration.zero;
+                  
+                  return Row(
+                    children: [
+                      _timeLabel(_formatDuration(Duration(
+                        milliseconds: _dragging ? _dragPositionMs.round() : position.inMilliseconds,
+                      ))),
+                      const SizedBox(width: 12),
+                      Expanded(child: _buildProgress(position, duration)),
+                      const SizedBox(width: 12),
+                      _timeLabel(_formatDuration(duration)),
+                    ],
+                  );
+                },
+              );
+            },
           ),
           const SizedBox(height: 8),
           
@@ -621,20 +640,56 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // 播放/暂停
-              StreamBuilder<bool>(
-                stream: _player.stream.playing,
-                initialData: _player.state.playing,
-                builder: (context, snapshot) {
-                  final playing = snapshot.data ?? false;
-                  return IconButton(
-                    icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 32),
-                    onPressed: MusicPlayerController.instance.toggle,
+              // 左侧：播放控制组
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      Icons.skip_previous_rounded,
+                      color: controller.hasPrev ? Colors.white : Colors.white24,
+                      size: 30,
+                    ),
+                    onPressed: controller.hasPrev ? controller.prev : null,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
-                  );
-                },
+                    tooltip: '上一首',
+                  ),
+                  const SizedBox(width: 12),
+                  StreamBuilder<bool>(
+                    stream: _player.stream.playing,
+                    initialData: _player.state.playing,
+                    builder: (context, snapshot) {
+                      final playing = snapshot.data ?? false;
+                      return IconButton(
+                        icon: Icon(
+                          playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 36,
+                        ),
+                        onPressed: MusicPlayerController.instance.toggle,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        tooltip: playing ? '暂停' : '播放',
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 12),
+                  IconButton(
+                    icon: Icon(
+                      Icons.skip_next_rounded,
+                      color: controller.hasNext ? Colors.white : Colors.white24,
+                      size: 30,
+                    ),
+                    onPressed: controller.hasNext ? controller.next : null,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    tooltip: '下一首',
+                  ),
+                ],
               ),
+              
+              const SizedBox(width: 12),
               
               // 右侧胶囊操作区
               Expanded(
@@ -642,10 +697,18 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       if (widget.playlist != null && widget.playlist!.length > 1)
                         _buildPillButton(icon: Icons.grid_view_rounded, label: '选集', onTap: _showPlaylist),
                       if (widget.playlist != null && widget.playlist!.length > 1) const SizedBox(width: 8),
+                      
+                      _buildPillButton(
+                        icon: Icons.graphic_eq_rounded, 
+                        label: '音效', 
+                        onTap: _showAudioEffectsPanel
+                      ),
+                      const SizedBox(width: 8),
                       
                       _buildPillButton(
                         icon: Icons.speed_rounded, 
@@ -683,54 +746,48 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     );
   }
 
-  Widget _buildProgress() {
-    return StreamBuilder<Duration>(
-      stream: _player.stream.duration,
-      initialData: _player.state.duration,
-      builder: (context, durSnapshot) {
-        final duration = durSnapshot.data ?? Duration.zero;
-        final maxMs = duration.inMilliseconds.toDouble();
-        final hasDuration = maxMs > 0;
+  // 【修复】接收实时的 position 和 duration 数据
+  Widget _buildProgress(Duration position, Duration duration) {
+    final maxMs = duration.inMilliseconds.toDouble();
+    final hasDuration = maxMs > 0;
 
-        final rawMs = _dragging ? _dragPositionMs : _player.state.position.inMilliseconds.toDouble();
-        final currentMs = rawMs.clamp(0.0, hasDuration ? maxMs : 0.0).toDouble();
+    final rawMs = _dragging ? _dragPositionMs : position.inMilliseconds.toDouble();
+    final currentMs = rawMs.clamp(0.0, hasDuration ? maxMs : 0.0).toDouble();
 
-        return SizedBox(
-          height: 20,
-          child: SliderTheme(
-            data: SliderThemeData(
-              trackHeight: 3,
-              activeTrackColor: _themeGreen,
-              inactiveTrackColor: Colors.white.withValues(alpha: 0.3),
-              thumbColor: Colors.white,
-              overlayColor: _themeGreen.withValues(alpha: 0.2),
-              thumbShape: RoundSliderThumbShape(enabledThumbRadius: _dragging ? 8 : 5),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-            ),
-            child: Slider(
-              value: hasDuration ? currentMs : 0.0,
-              max: hasDuration ? maxMs : 1.0,
-              onChangeStart: hasDuration
-                  ? (value) {
-                      setState(() {
-                        _dragging = true;
-                        _dragPositionMs = value;
-                      });
-                    }
-                  : null,
-              onChanged: hasDuration
-                  ? (value) => setState(() => _dragPositionMs = value)
-                  : null,
-              onChangeEnd: hasDuration
-                  ? (value) {
-                      _player.seek(Duration(milliseconds: value.round()));
-                      setState(() => _dragging = false);
-                    }
-                  : null,
-            ),
-          ),
-        );
-      },
+    return SizedBox(
+      height: 20,
+      child: SliderTheme(
+        data: SliderThemeData(
+          trackHeight: 3,
+          activeTrackColor: _themeGreen,
+          inactiveTrackColor: Colors.white.withValues(alpha: 0.3),
+          thumbColor: Colors.white,
+          overlayColor: _themeGreen.withValues(alpha: 0.2),
+          thumbShape: RoundSliderThumbShape(enabledThumbRadius: _dragging ? 8 : 5),
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        ),
+        child: Slider(
+          value: hasDuration ? currentMs : 0.0,
+          max: hasDuration ? maxMs : 1.0,
+          onChangeStart: hasDuration
+              ? (value) {
+                  setState(() {
+                    _dragging = true;
+                    _dragPositionMs = value;
+                  });
+                }
+              : null,
+          onChanged: hasDuration
+              ? (value) => setState(() => _dragPositionMs = value)
+              : null,
+          onChangeEnd: hasDuration
+              ? (value) {
+                  _player.seek(Duration(milliseconds: value.round()));
+                  setState(() => _dragging = false);
+                }
+              : null,
+        ),
+      ),
     );
   }
 
@@ -750,6 +807,124 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
             Icon(icon, color: Colors.white, size: 14),
             const SizedBox(width: 4),
             Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ───────────────────────── 音效面板 ─────────────────────────
+
+  void _showAudioEffectsPanel() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final currentMode = _player.state.playlistMode;
+            double vol = _player.state.volume;
+
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text('音效与播放设置', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
+                  ),
+                  const Divider(height: 1, color: Colors.white12),
+                  const SizedBox(height: 20),
+                  
+                  // 音量调节
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      children: [
+                        Icon(vol == 0 ? Icons.volume_mute_rounded : Icons.volume_up_rounded, color: Colors.white70),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderThemeData(
+                              activeTrackColor: _themeGreen,
+                              inactiveTrackColor: Colors.white24,
+                              thumbColor: Colors.white,
+                              overlayColor: _themeGreen.withValues(alpha: 0.2),
+                            ),
+                            child: Slider(
+                              value: vol,
+                              min: 0.0,
+                              max: 100.0,
+                              onChanged: (v) {
+                                _player.setVolume(v);
+                                setModalState(() {});
+                              },
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text('${vol.toInt()}%', style: const TextStyle(color: Colors.white70)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Divider(height: 1, color: Colors.white12),
+                  const SizedBox(height: 20),
+
+                  // 循环模式
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildModeChip(
+                          icon: Icons.repeat_rounded, 
+                          label: '列表循环', 
+                          selected: currentMode == PlaylistMode.loop,
+                          onTap: () { _player.setPlaylistMode(PlaylistMode.loop); setModalState(() {}); }
+                        ),
+                        _buildModeChip(
+                          icon: Icons.repeat_one_rounded, 
+                          label: '单曲循环', 
+                          selected: currentMode == PlaylistMode.single,
+                          onTap: () { _player.setPlaylistMode(PlaylistMode.single); setModalState(() {}); }
+                        ),
+                        _buildModeChip(
+                          icon: Icons.playlist_play_rounded, 
+                          label: '顺序播放', 
+                          selected: currentMode == PlaylistMode.none,
+                          onTap: () { _player.setPlaylistMode(PlaylistMode.none); setModalState(() {}); }
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 40),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildModeChip({required IconData icon, required String label, required bool selected, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? _themeGreen.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
+          border: Border.all(color: selected ? _themeGreen : Colors.transparent, width: 1),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: selected ? _themeGreen : Colors.white70, size: 22),
+            const SizedBox(height: 6),
+            Text(label, style: TextStyle(color: selected ? _themeGreen : Colors.white70, fontSize: 13, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
           ],
         ),
       ),
@@ -792,6 +967,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                     ),
                     onTap: () {
                       _player.setRate(rate);
+                      setState(() {}); // 刷新倍速按钮文本
                       Navigator.of(ctx).pop();
                     },
                   ),

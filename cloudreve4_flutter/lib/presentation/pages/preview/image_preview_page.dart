@@ -284,21 +284,16 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
                 opacity: _showOverlay ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 220),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween, // 修复：保证左右两端对齐
+                  crossAxisAlignment: CrossAxisAlignment.center, // 修复：保证垂直高度一致
                   children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 16),
-                        child: _buildNavButton(Icons.chevron_left, _canPrev, _goPrev),
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: _buildNavButton(Icons.chevron_left, _canPrev, _goPrev),
                     ),
-                    const Spacer(),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 16),
-                        child: _buildNavButton(Icons.chevron_right, _canNext, _goNext),
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 16),
+                      child: _buildNavButton(Icons.chevron_right, _canNext, _goNext),
                     ),
                   ],
                 ),
@@ -429,9 +424,12 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   // 底栏：大圆角深色卡片，右侧胶囊按钮
   Widget _buildBottomBar() {
     final size = _currentFile.size;
+    // 修复：获取底部安全区域（兼容手势条/导航栏）
+    final bottomSafeArea = MediaQuery.of(context).padding.bottom;
 
     return Container(
-      margin: const EdgeInsets.only(left: 16, right: 16, bottom: 20),
+      // 修复：动态加上安全区域高度
+      margin: EdgeInsets.only(left: 16, right: 16, bottom: 20 + bottomSafeArea),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.5),
