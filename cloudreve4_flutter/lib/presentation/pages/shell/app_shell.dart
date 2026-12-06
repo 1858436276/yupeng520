@@ -210,7 +210,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
   bool _isDownloadingApp = false;
 
   // ================= 请替换为您真实的 API 接口 =================
-  static const String _apiUrl = 'https://ntnt1.yupeng521.top/733/1.json';
+  static const String _apiUrl = 'http://ntnt1.yupeng521.top/733/1.json';
   // ==========================================================
 
   static bool _shouldShowSyncTab(double screenWidth) {
