@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
-
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -59,14 +58,13 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   Duration _seekPosition = Duration.zero;
 
   bool _isFullscreen = false;
-
   late int _playlistIndex;
   late String _title;
 
   _VideoOrientation _orientation = _VideoOrientation.auto;
   bool _userOrientationOverride = false;
   StreamSubscription<VideoParams>? _videoParamsSub;
-  
+
   // 视频元数据
   int _videoWidth = 0;
   int _videoHeight = 0;
@@ -86,6 +84,8 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
   bool _dragSeeking = false;
   double _dragStartFraction = 0.0;
+  // 手势起点 x，用于累计位移（避免每帧只取单帧增量导致"只能点划"）
+  double _dragStartDx = 0.0;
   Duration _dragBubblePosition = Duration.zero;
 
   int _playPauseFlashSerial = 0;
@@ -111,11 +111,9 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     _startHideTimer();
     if (_isDesktop) windowManager.addListener(this);
     _initAutoOrientation();
-    
     _completedSub = player.stream.completed.listen((completed) {
       if (completed) _handlePlaybackCompleted();
     });
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focusNode.requestFocus();
@@ -149,7 +147,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== 自动连播与定时关闭 ==========
-  
   void _handlePlaybackCompleted() {
     if (_stopAfterCurrent) {
       player.pause();
@@ -169,14 +166,12 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     _sleepTimer?.cancel();
     _stopAfterCurrent = false;
     setState(() {});
-    
     if (endOfCurrent) {
       _stopAfterCurrent = true;
       ToastHelper.info('已设置：播放完本集后关闭');
       return;
     }
     if (duration == null) return;
-    
     _sleepTimer = Timer(duration, () {
       if (mounted) {
         player.pause();
@@ -188,7 +183,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== 屏幕方向 & 全屏 ==========
-
   void _initAutoOrientation() {
     if (_isDesktop) return;
     _videoParamsSub = player.stream.videoParams.listen((params) {
@@ -213,10 +207,12 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     if (_isDesktop) return;
     switch (_orientation) {
       case _VideoOrientation.portrait:
-        await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
+        await SystemChrome.setPreferredOrientations(
+            [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
         break;
       case _VideoOrientation.landscape:
-        await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+        await SystemChrome.setPreferredOrientations(
+            [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
         break;
       case _VideoOrientation.auto:
         await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -227,7 +223,9 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   void _toggleOrientation() {
     if (_isDesktop) return;
     _userOrientationOverride = true;
-    final next = _orientation == _VideoOrientation.landscape ? _VideoOrientation.portrait : _VideoOrientation.landscape;
+    final next = _orientation == _VideoOrientation.landscape
+        ? _VideoOrientation.portrait
+        : _VideoOrientation.landscape;
     setState(() => _orientation = next);
     _applyOrientation();
   }
@@ -270,7 +268,8 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       await windowManager.setFullScreen(false);
       videoFullscreenNotifier.value = false;
     } else {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: SystemUiOverlay.values);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
+          overlays: SystemUiOverlay.values);
     }
   }
 
@@ -283,7 +282,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== 显隐控制 ==========
-
   void _startHideTimer() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 3), () {
@@ -320,11 +318,14 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== 手势处理 ==========
-
   void _onVerticalDragStart(DragStartDetails details) {
     final width = MediaQuery.of(context).size.width;
     final dx = details.localPosition.dx;
-    final zone = dx < width / 3 ? _VerticalZone.brightness : dx > width * 2 / 3 ? _VerticalZone.volume : _VerticalZone.none;
+    final zone = dx < width / 3
+        ? _VerticalZone.brightness
+        : dx > width * 2 / 3
+            ? _VerticalZone.volume
+            : _VerticalZone.none;
     if (zone == _VerticalZone.none) return;
     _hideTimer?.cancel();
     _mouseHoverTimer?.cancel();
@@ -346,6 +347,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     if (!_verticalAdjusting) return;
     final height = _verticalDragStartHeight;
     if (height <= 0) return;
+    // 相对手势起点的累计位移：上滑增大、下滑减小
     final delta = (_verticalDragStartDy - details.localPosition.dy) / height;
     if (_verticalZone == _VerticalZone.brightness) {
       _brightness = (_brightnessStart + delta).clamp(0.0, 1.0);
@@ -371,6 +373,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     if (dur.inMilliseconds <= 0) return;
     _hideTimer?.cancel();
     _mouseHoverTimer?.cancel();
+    _dragStartDx = details.localPosition.dx;
     setState(() {
       _dragSeeking = true;
       _dragStartFraction = player.state.position.inMilliseconds / dur.inMilliseconds;
@@ -385,8 +388,8 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     final dur = player.state.duration;
     final width = MediaQuery.of(context).size.width;
     if (dur.inMilliseconds <= 0 || width <= 0) return;
-    final delta = details.primaryDelta ?? 0.0;
-    final target = (_dragStartFraction + delta / width).clamp(0.0, 1.0);
+    final delta = (details.localPosition.dx - _dragStartDx) / width;
+    final target = (_dragStartFraction + delta).clamp(0.0, 1.0);
     final targetPos = Duration(milliseconds: (dur.inMilliseconds * target).round());
     setState(() {
       _seekPosition = targetPos;
@@ -417,7 +420,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       if (mounted && _playPauseFlashSerial != 0) setState(() => _playPauseFlashSerial = 0);
     });
   }
-
   void _onLongPressStart() {
     _hideTimer?.cancel();
     _rateBeforeLongPress = player.state.rate;
@@ -455,20 +457,24 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   void _onKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent || _locked) return;
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.space) player.playOrPause();
-    else if (key == LogicalKeyboardKey.keyM) _toggleMute();
-    else if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) _toggleFullscreen();
-    else if (key == LogicalKeyboardKey.escape && _isFullscreen) _onBack();
-    else if (key == LogicalKeyboardKey.arrowLeft) {
+    if (key == LogicalKeyboardKey.space) {
+      player.playOrPause();
+    } else if (key == LogicalKeyboardKey.keyM) {
+      _toggleMute();
+    } else if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+      _toggleFullscreen();
+    } else if (key == LogicalKeyboardKey.escape && _isFullscreen) {
+      _onBack();
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
       final pos = player.state.position - const Duration(seconds: 5);
       player.seek(pos < Duration.zero ? Duration.zero : pos);
     } else if (key == LogicalKeyboardKey.arrowRight) {
       final pos = player.state.position + const Duration(seconds: 5);
       player.seek(pos > player.state.duration ? player.state.duration : pos);
     } else if (key == LogicalKeyboardKey.arrowUp) {
-      player.setVolume((player.state.volume + 5).clamp(0.0, 100.0));
+      player.setVolume((player.state.volume + 5).clamp(0.0, 100.0).toDouble());
     } else if (key == LogicalKeyboardKey.arrowDown) {
-      player.setVolume((player.state.volume - 5).clamp(0.0, 100.0));
+      player.setVolume((player.state.volume - 5).clamp(0.0, 100.0).toDouble());
     }
   }
 
@@ -488,23 +494,24 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== 弹窗菜单 ==========
-
   void _showSpeedMenu() {
     _hideTimer?.cancel();
     final rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
     final currentRate = player.state.rate;
-
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('倍速播放', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: Text('倍速播放',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
             ),
             const Divider(height: 1, color: Colors.white12),
             Wrap(
@@ -545,7 +552,8 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -554,12 +562,14 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
               padding: const EdgeInsets.all(16),
               child: Text(
                 '选集 (${_playlistIndex + 1}/${playlist.length})',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: Colors.white, fontWeight: FontWeight.bold),
               ),
             ),
             const Divider(height: 1, color: Colors.white12),
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.55),
+              constraints:
+                  BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.55),
               child: ListView.builder(
                 shrinkWrap: true,
                 itemCount: playlist.length,
@@ -567,12 +577,19 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                   final file = playlist[i];
                   final selected = i == _playlistIndex;
                   return ListTile(
-                    leading: Icon(selected ? Icons.play_circle_fill : Icons.play_circle_outline, color: selected ? _themeGreen : Colors.white54),
+                    leading: Icon(
+                      selected ? Icons.play_circle_fill : Icons.play_circle_outline,
+                      color: selected ? _themeGreen : Colors.white54,
+                    ),
                     title: Text(
                       file.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: selected ? _themeGreen : Colors.white70, fontWeight: selected ? FontWeight.bold : FontWeight.normal, fontSize: 14),
+                      style: TextStyle(
+                        color: selected ? _themeGreen : Colors.white70,
+                        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                        fontSize: 14,
+                      ),
                     ),
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -608,13 +625,13 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== 音轨与字幕切换面板 ==========
-
   void _showTrackMenu() {
     _hideTimer?.cancel();
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) {
         return SafeArea(
           child: DefaultTabController(
@@ -638,19 +655,30 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                     initialData: player.state.tracks,
                     builder: (context, trackSnapshot) {
                       final tracks = trackSnapshot.data ?? player.state.tracks;
-                      
-                      Widget buildList(List<dynamic> list, dynamic currentTrack, Function(dynamic) onSelect) {
-                        if (list.isEmpty) return const Center(child: Text('暂无可用轨道', style: TextStyle(color: Colors.white54)));
+
+                      Widget buildList(List<dynamic> list, dynamic currentTrack,
+                          Function(dynamic) onSelect) {
+                        if (list.isEmpty) {
+                          return const Center(
+                            child: Text('暂无可用轨道',
+                                style: TextStyle(color: Colors.white54)),
+                          );
+                        }
                         return ListView.builder(
                           shrinkWrap: true,
                           itemCount: list.length,
                           itemBuilder: (context, i) {
                             final track = list[i];
                             final selected = track.id == currentTrack?.id;
-                            String name = track.title ?? track.language ?? '轨道 ${i + 1}';
+                            final name =
+                                track.title ?? track.language ?? '轨道 ${i + 1}';
                             return ListTile(
-                              title: Text(name, style: TextStyle(color: selected ? _themeGreen : Colors.white70)),
-                              trailing: selected ? const Icon(Icons.check, color: _themeGreen, size: 20) : null,
+                              title: Text(name,
+                                  style: TextStyle(
+                                      color: selected ? _themeGreen : Colors.white70)),
+                              trailing: selected
+                                  ? const Icon(Icons.check, color: _themeGreen, size: 20)
+                                  : null,
                               onTap: () {
                                 onSelect(track);
                                 Navigator.of(ctx).pop();
@@ -662,8 +690,10 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
                       return TabBarView(
                         children: [
-                          buildList(tracks.audio, player.state.track.audio, (t) => player.setAudioTrack(t)),
-                          buildList(tracks.subtitle, player.state.track.subtitle, (t) => player.setSubtitleTrack(t)),
+                          buildList(tracks.audio, player.state.track.audio,
+                              (t) => player.setAudioTrack(t)),
+                          buildList(tracks.subtitle, player.state.track.subtitle,
+                              (t) => player.setSubtitleTrack(t)),
                         ],
                       );
                     },
@@ -678,7 +708,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== 滑动设置面板 ==========
-
   void _showSettingsPanel() {
     _hideTimer?.cancel();
     showModalBottomSheet<void>(
@@ -704,9 +733,19 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                         padding: const EdgeInsets.only(top: 20, bottom: 16, left: 20, right: 20),
                         child: Row(
                           children: [
-                            const Text('更多设置', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                            const Text('更多设置',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold)),
                             const Spacer(),
-                            Container(width: 36, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                            Container(
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                  color: Colors.white24,
+                                  borderRadius: BorderRadius.circular(2)),
+                            ),
                           ],
                         ),
                       ),
@@ -715,87 +754,122 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                           controller: scrollController,
                           padding: const EdgeInsets.symmetric(horizontal: 20),
                           children: [
-                            // 顶部：画质 与 音轨/字幕
                             Row(
                               children: [
                                 Expanded(
                                   child: _buildLargeButton(
-                                    icon: Icons.hd_outlined, 
-                                    label: '画质 · ${_videoHeight > 0 ? "${_videoHeight}P" : "自动"}', 
-                                    onTap: () => ToastHelper.info('当前分辨率: ${_videoWidth}x$_videoHeight')
+                                    icon: Icons.hd_outlined,
+                                    label: '画质 · ${_videoHeight > 0 ? "${_videoHeight}P" : "自动"}',
+                                    onTap: () => ToastHelper.info(
+                                        '当前分辨率: ${_videoWidth}x$_videoHeight'),
                                   ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: _buildLargeButton(
-                                    icon: Icons.subtitles_outlined, 
-                                    label: '音轨 / 字幕', 
+                                    icon: Icons.subtitles_outlined,
+                                    label: '音轨 / 字幕',
                                     onTap: () {
                                       Navigator.of(ctx).pop();
                                       _showTrackMenu();
-                                    }
+                                    },
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 28),
-
-                            // 画面比例
                             _buildSectionTitle('画面比例'),
                             Wrap(
-                              spacing: 12, runSpacing: 12,
+                              spacing: 12,
+                              runSpacing: 12,
                               children: [
-                                _buildChip('适应', widget.aspectMode == 'original', () { widget.onSetAspect?.call('original'); Navigator.of(ctx).pop(); }),
-                                _buildChip('铺满', widget.aspectMode == 'fill', () { widget.onSetAspect?.call('fill'); Navigator.of(ctx).pop(); }),
-                                _buildChip('16:9', widget.aspectMode == '16:9', () { widget.onSetAspect?.call('16:9'); Navigator.of(ctx).pop(); }),
-                                _buildChip('4:3', widget.aspectMode == '4:3', () { widget.onSetAspect?.call('4:3'); Navigator.of(ctx).pop(); }),
+                                _buildChip('适应', widget.aspectMode == 'original', () {
+                                  widget.onSetAspect?.call('original');
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('铺满', widget.aspectMode == 'fill', () {
+                                  widget.onSetAspect?.call('fill');
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('16:9', widget.aspectMode == '16:9', () {
+                                  widget.onSetAspect?.call('16:9');
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('4:3', widget.aspectMode == '4:3', () {
+                                  widget.onSetAspect?.call('4:3');
+                                  Navigator.of(ctx).pop();
+                                }),
                               ],
                             ),
                             const SizedBox(height: 28),
-
-                            // 解码方式
                             _buildSectionTitle('解码方式 (硬/软解)'),
                             Wrap(
-                              spacing: 12, runSpacing: 12,
+                              spacing: 12,
+                              runSpacing: 12,
                               children: [
-                                _buildChip('硬解码 (Auto)', widget.hwdecMode == 'auto', () { widget.onSetHwdec?.call('auto'); Navigator.of(ctx).pop(); }),
-                                _buildChip('软解码 (No)', widget.hwdecMode == 'no', () { widget.onSetHwdec?.call('no'); Navigator.of(ctx).pop(); }),
+                                _buildChip('硬解码 (Auto)', widget.hwdecMode == 'auto', () {
+                                  widget.onSetHwdec?.call('auto');
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('软解码 (No)', widget.hwdecMode == 'no', () {
+                                  widget.onSetHwdec?.call('no');
+                                  Navigator.of(ctx).pop();
+                                }),
                               ],
                             ),
                             const SizedBox(height: 28),
-
-                            // 定时关闭
                             _buildSectionTitle('定时关闭'),
                             Wrap(
-                              spacing: 12, runSpacing: 12,
+                              spacing: 12,
+                              runSpacing: 12,
                               children: [
-                                _buildChip('关', _sleepTimer == null && !_stopAfterCurrent, () { _setSleepTimer(null); Navigator.of(ctx).pop(); }),
-                                _buildChip('本集完', _stopAfterCurrent, () { _setSleepTimer(null, endOfCurrent: true); Navigator.of(ctx).pop(); }),
-                                _buildChip('15分', false, () { _setSleepTimer(const Duration(minutes: 15)); Navigator.of(ctx).pop(); }),
-                                _buildChip('30分', false, () { _setSleepTimer(const Duration(minutes: 30)); Navigator.of(ctx).pop(); }),
-                                _buildChip('60分', false, () { _setSleepTimer(const Duration(minutes: 60)); Navigator.of(ctx).pop(); }),
+                                _buildChip('关', _sleepTimer == null && !_stopAfterCurrent, () {
+                                  _setSleepTimer(null);
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('本集完', _stopAfterCurrent, () {
+                                  _setSleepTimer(null, endOfCurrent: true);
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('15分', false, () {
+                                  _setSleepTimer(const Duration(minutes: 15));
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('30分', false, () {
+                                  _setSleepTimer(const Duration(minutes: 30));
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('60分', false, () {
+                                  _setSleepTimer(const Duration(minutes: 60));
+                                  Navigator.of(ctx).pop();
+                                }),
                               ],
                             ),
                             const SizedBox(height: 28),
-
-                            // 自动连播
                             _buildSectionTitle('自动连播'),
                             Wrap(
-                              spacing: 12, runSpacing: 12,
+                              spacing: 12,
+                              runSpacing: 12,
                               children: [
-                                _buildChip('开启', _autoPlayNext, () { setState(() => _autoPlayNext = true); Navigator.of(ctx).pop(); }),
-                                _buildChip('关闭', !_autoPlayNext, () { setState(() => _autoPlayNext = false); Navigator.of(ctx).pop(); }),
+                                _buildChip('开启', _autoPlayNext, () {
+                                  setState(() => _autoPlayNext = true);
+                                  Navigator.of(ctx).pop();
+                                }),
+                                _buildChip('关闭', !_autoPlayNext, () {
+                                  setState(() => _autoPlayNext = false);
+                                  Navigator.of(ctx).pop();
+                                }),
                               ],
                             ),
                             const SizedBox(height: 36),
-
-                            // 底部快捷操作
                             Wrap(
-                              spacing: 12, runSpacing: 12,
+                              spacing: 12,
+                              runSpacing: 12,
                               children: [
                                 _buildActionButton(Icons.info_outline, '技术信息', () {
                                   Navigator.of(ctx).pop();
-                                  ToastHelper.info('分辨率: ${_videoWidth}x$_videoHeight | 当前时间: ${_formatDuration(player.state.position)}');
+                                  ToastHelper.info(
+                                      '分辨率: ${_videoWidth}x$_videoHeight | 当前时间: ${_formatDuration(player.state.position)}');
                                 }),
                                 _buildActionButton(Icons.copy, '复制剧名', () {
                                   Clipboard.setData(ClipboardData(text: _title));
@@ -822,11 +896,17 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   Widget _buildSectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Text(title, style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500)),
+      child: Text(title,
+          style: const TextStyle(
+              color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500)),
     );
   }
 
-  Widget _buildLargeButton({required IconData icon, required String label, required VoidCallback onTap}) {
+  Widget _buildLargeButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -854,13 +934,20 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? _themeGreen.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
-          border: Border.all(color: selected ? _themeGreen : Colors.transparent, width: 1),
+          color: selected
+              ? _themeGreen.withValues(alpha: 0.2)
+              : Colors.white.withValues(alpha: 0.08),
+          border: Border.all(
+              color: selected ? _themeGreen : Colors.transparent, width: 1),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Text(
           label,
-          style: TextStyle(color: selected ? _themeGreen : Colors.white70, fontSize: 14, fontWeight: selected ? FontWeight.bold : FontWeight.normal),
+          style: TextStyle(
+            color: selected ? _themeGreen : Colors.white70,
+            fontSize: 14,
+            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+          ),
         ),
       ),
     );
@@ -872,7 +959,10 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       child: Container(
         width: (MediaQuery.of(context).size.width - 52) / 2,
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+        ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -886,7 +976,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   }
 
   // ========== UI 构建 ==========
-
   @override
   Widget build(BuildContext context) {
     Widget overlay = GestureDetector(
@@ -904,43 +993,63 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_dragSeeking) Center(child: _DragSeekBubble(text: _formatDuration(_dragBubblePosition))),
-          if (_playPauseFlashSerial != 0) Center(child: _PlayPauseFlash(key: ValueKey(_playPauseFlashSerial), isPlaying: _lastFlashIsPlaying)),
-
+          if (_dragSeeking)
+            Center(child: _DragSeekBubble(text: _formatDuration(_dragBubblePosition))),
+          if (_playPauseFlashSerial != 0)
+            Center(
+              child: _PlayPauseFlash(
+                key: ValueKey(_playPauseFlashSerial),
+                isPlaying: _lastFlashIsPlaying,
+              ),
+            ),
           if (_isLongPressing)
             Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(
+                    color: Colors.black54, borderRadius: BorderRadius.circular(8)),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Icon(Icons.fast_forward, color: Colors.white, size: 20),
                     const SizedBox(width: 8),
-                    Text('2.0x 快进中', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, shadows: [Shadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 4)])),
+                    Text('2.0x 快进中',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          shadows: [
+                            Shadow(
+                                color: Colors.black.withValues(alpha: 0.5),
+                                blurRadius: 4)
+                          ],
+                        )),
                   ],
                 ),
               ),
             ),
-
           StreamBuilder<bool>(
             stream: player.stream.buffering,
             initialData: player.state.buffering,
             builder: (context, snapshot) {
-              if (!(snapshot.data ?? player.state.buffering)) return const SizedBox.shrink();
+              if (!(snapshot.data ?? player.state.buffering)) {
+                return const SizedBox.shrink();
+              }
               return Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const CircularProgressIndicator(color: Colors.white70),
                     const SizedBox(height: 10),
-                    Text('网络不佳，正在缓冲…', style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 14)),
+                    Text('网络不佳，正在缓冲…',
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 14)),
                   ],
                 ),
               );
             },
           ),
-
           StreamBuilder<bool>(
             stream: player.stream.completed,
             builder: (context, snapshot) {
@@ -949,7 +1058,9 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                 stream: player.stream.position,
                 initialData: player.state.position,
                 builder: (context, posSnapshot) {
-                  if ((posSnapshot.data ?? Duration.zero) < player.state.duration) return const SizedBox.shrink();
+                  if ((posSnapshot.data ?? Duration.zero) < player.state.duration) {
+                    return const SizedBox.shrink();
+                  }
                   return Center(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -959,13 +1070,20 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                       },
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                        decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(
+                            color: Colors.black45,
+                            borderRadius: BorderRadius.circular(12)),
                         child: const Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.replay_circle_filled_outlined, color: Colors.white, size: 58),
+                            Icon(Icons.replay_circle_filled_outlined,
+                                color: Colors.white, size: 58),
                             SizedBox(height: 6),
-                            Text('重播', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+                            Text('重播',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600)),
                           ],
                         ),
                       ),
@@ -975,7 +1093,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
               );
             },
           ),
-
           AnimatedOpacity(
             opacity: _controlsVisible ? 1.0 : 0.0,
             duration: const Duration(milliseconds: 250),
@@ -990,14 +1107,15 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
               ),
             ),
           ),
-
           if (_isDesktop)
             AnimatedOpacity(
               opacity: _controlsVisible ? 0.4 : 0.0,
               duration: const Duration(milliseconds: 250),
-              child: IgnorePointer(ignoring: !_controlsVisible, child: _buildShortcutsHint()),
+              child: IgnorePointer(
+                ignoring: !_controlsVisible,
+                child: _buildShortcutsHint(),
+              ),
             ),
-
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(
@@ -1008,42 +1126,55 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                 child: Container(
                   width: 44,
                   height: 44,
-                  decoration: BoxDecoration(color: Colors.black38, shape: BoxShape.circle, border: Border.all(color: Colors.white38, width: 1)),
-                  child: Icon(_locked ? Icons.lock : Icons.lock_open, color: Colors.white, size: 22),
+                  decoration: BoxDecoration(
+                    color: Colors.black38,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white38, width: 1),
+                  ),
+                  child: Icon(_locked ? Icons.lock : Icons.lock_open,
+                      color: Colors.white, size: 22),
                 ),
               ),
             ),
           ),
-
           if (_locked)
             Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(
+                    color: Colors.black54, borderRadius: BorderRadius.circular(10)),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.lock, color: Colors.white, size: 18),
                     SizedBox(width: 8),
-                    Text('已锁定 · 轻点屏幕解锁', style: TextStyle(color: Colors.white, fontSize: 14)),
+                    Text('已锁定 · 轻点屏幕解锁',
+                        style: TextStyle(color: Colors.white, fontSize: 14)),
                   ],
                 ),
               ),
             ),
-
           if (_showVerticalIndicator && !_locked)
             Center(
               child: _AdjustIndicator(
-                icon: _verticalZone == _VerticalZone.brightness ? Icons.brightness_6 : Icons.volume_up,
-                label: _verticalZone == _VerticalZone.brightness ? '${(_brightness * 100).round()}%' : '${_volumeValue.round()}%',
-                fraction: _verticalZone == _VerticalZone.brightness ? _brightness : _volumeValue / 100,
+                icon: _verticalZone == _VerticalZone.brightness
+                    ? Icons.brightness_6
+                    : Icons.volume_up,
+                label: _verticalZone == _VerticalZone.brightness
+                    ? '${(_brightness * 100).round()}%'
+                    : '${_volumeValue.round()}%',
+                fraction: _verticalZone == _VerticalZone.brightness
+                    ? _brightness
+                    : _volumeValue / 100,
               ),
             ),
-
           if (_brightness < 0.999)
             Positioned.fill(
               child: IgnorePointer(
-                child: ColoredBox(color: Colors.black.withValues(alpha: ((1 - _brightness) * 0.9).clamp(0.0, 1.0))),
+                child: ColoredBox(
+                  color: Colors.black.withValues(
+                      alpha: ((1 - _brightness) * 0.9).clamp(0.0, 1.0).toDouble()),
+                ),
               ),
             ),
         ],
@@ -1054,7 +1185,11 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       overlay = MouseRegion(
         onHover: _onMouseHover,
         onExit: _onMouseExit,
-        child: KeyboardListener(focusNode: _focusNode, onKeyEvent: _onKeyEvent, child: overlay),
+        child: KeyboardListener(
+          focusNode: _focusNode,
+          onKeyEvent: _onKeyEvent,
+          child: overlay,
+        ),
       );
     }
 
@@ -1069,22 +1204,33 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
   // 顶栏：主标题为文件名，副标题显示详细信息
   Widget _buildTopBar() {
-    // 提取后缀名和基础文件名
     String fileName = _title;
     String ext = '';
     final dotIndex = fileName.lastIndexOf('.');
     if (dotIndex > 0) {
       ext = fileName.substring(dotIndex + 1).toUpperCase();
-      // fileName = fileName.substring(0, dotIndex); // 如果不想显示后缀可以取消注释
     }
-
     return Container(
-      decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black54, Colors.transparent])),
-      padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 4, left: 4, right: 8, bottom: 8),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.black54, Colors.transparent],
+        ),
+      ),
+      padding: EdgeInsets.only(
+        top: MediaQuery.of(context).padding.top + 4,
+        left: 4,
+        right: 8,
+        bottom: 8,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconButton(icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 20), onPressed: _onBack),
+          IconButton(
+            icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 20),
+            onPressed: _onBack,
+          ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1094,32 +1240,45 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                   fileName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
-                // 副标题替换为：文件格式、真实分辨率、音轨数等
                 Row(
                   children: [
                     if (ext.isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
-                        child: Text(ext, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(ext,
+                            style: const TextStyle(color: Colors.white70, fontSize: 11)),
                       ),
                     if (_videoHeight > 0)
                       Container(
                         margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
-                        child: Text('${_videoHeight}P', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text('${_videoHeight}P',
+                            style: const TextStyle(color: Colors.white70, fontSize: 11)),
                       ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                       child: Text(
-                        '${_playlistIndex + 1}/${widget.playlist?.length ?? 1}', 
-                        style: const TextStyle(color: Colors.white70, fontSize: 11)
+                        '${_playlistIndex + 1}/${widget.playlist?.length ?? 1}',
+                        style: const TextStyle(color: Colors.white70, fontSize: 11),
                       ),
                     ),
                   ],
@@ -1128,9 +1287,19 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
             ),
           ),
           if (widget.onMiniPlayer != null)
-            IconButton(icon: const Icon(Icons.picture_in_picture_alt_outlined, color: Colors.white, size: 24), onPressed: widget.onMiniPlayer),
-          IconButton(icon: const Icon(Icons.favorite, color: Colors.white, size: 24), onPressed: () => ToastHelper.success('已加入收藏')),
-          IconButton(icon: const Icon(Icons.more_horiz, color: Colors.white, size: 24), onPressed: () {}),
+            IconButton(
+              icon: const Icon(Icons.picture_in_picture_alt_outlined,
+                  color: Colors.white, size: 24),
+              onPressed: widget.onMiniPlayer,
+            ),
+          IconButton(
+            icon: const Icon(Icons.favorite, color: Colors.white, size: 24),
+            onPressed: () => ToastHelper.success('已加入收藏'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.more_horiz, color: Colors.white, size: 24),
+            onPressed: () {},
+          ),
         ],
       ),
     );
@@ -1152,14 +1321,27 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
         children: [
           Row(
             children: [
-              Text(_formatDuration(_isSeeking ? _seekPosition : player.state.position), style: const TextStyle(color: Colors.white, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+              Text(
+                _formatDuration(_isSeeking ? _seekPosition : player.state.position),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontFeatures: [FontFeature.tabularFigures()]),
+              ),
               const SizedBox(width: 12),
               Expanded(child: _buildSeekBar()),
               const SizedBox(width: 12),
-              Text('-${_formatDuration(player.state.duration - (_isSeeking ? _seekPosition : player.state.position))}', style: const TextStyle(color: Colors.white70, fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
+              Text(
+                '-${_formatDuration(player.state.duration - (_isSeeking ? _seekPosition : player.state.position))}',
+                style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                    fontFeatures: [FontFeature.tabularFigures()]),
+              ),
               const SizedBox(width: 4),
               IconButton(
-                icon: Icon(_isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white, size: 24),
+                icon: Icon(_isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                    color: Colors.white, size: 24),
                 onPressed: _toggleFullscreen,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
@@ -1171,7 +1353,10 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
-                icon: Icon(player.state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 32),
+                icon: Icon(
+                    player.state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 32),
                 onPressed: _togglePlayPause,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
@@ -1183,15 +1368,31 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                   child: Row(
                     children: [
                       if (widget.playlist != null && widget.playlist!.length > 1)
-                        _buildPillButton(icon: Icons.grid_view_rounded, label: '选集', onTap: _showPlaylist),
+                        _buildPillButton(
+                            icon: Icons.grid_view_rounded,
+                            label: '选集',
+                            onTap: _showPlaylist),
                       const SizedBox(width: 8),
-                      _buildPillButton(icon: Icons.speed_rounded, label: '${player.state.rate}x', onTap: _showSpeedMenu),
+                      _buildPillButton(
+                          icon: Icons.speed_rounded,
+                          label: '${player.state.rate}x',
+                          onTap: _showSpeedMenu),
                       const SizedBox(width: 8),
-                      _buildPillButton(icon: Icons.hd_outlined, label: _videoHeight > 0 ? '${_videoHeight}P' : '画质', onTap: () => ToastHelper.info('当前分辨率: ${_videoWidth}x$_videoHeight')),
+                      _buildPillButton(
+                          icon: Icons.hd_outlined,
+                          label: _videoHeight > 0 ? '${_videoHeight}P' : '画质',
+                          onTap: () => ToastHelper.info(
+                              '当前分辨率: ${_videoWidth}x$_videoHeight')),
                       const SizedBox(width: 8),
-                      _buildPillButton(icon: Icons.subtitles_outlined, label: '音轨', onTap: _showTrackMenu),
+                      _buildPillButton(
+                          icon: Icons.subtitles_outlined,
+                          label: '音轨',
+                          onTap: _showTrackMenu),
                       const SizedBox(width: 8),
-                      _buildPillButton(icon: Icons.settings_rounded, label: '设置', onTap: _showSettingsPanel),
+                      _buildPillButton(
+                          icon: Icons.settings_rounded,
+                          label: '设置',
+                          onTap: _showSettingsPanel),
                     ],
                   ),
                 ),
@@ -1203,22 +1404,28 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     );
   }
 
-  Widget _buildPillButton({required IconData icon, required String label, required VoidCallback onTap}) {
+  Widget _buildPillButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.1), 
+          color: Colors.white.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white12)
+          border: Border.all(color: Colors.white12),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, color: Colors.white, size: 14),
             const SizedBox(width: 4),
-            Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
+            Text(label,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500)),
           ],
         ),
       ),
@@ -1237,14 +1444,16 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
             final position = posSnapshot.data ?? Duration.zero;
             final duration = durSnapshot.data ?? Duration.zero;
             final displayPos = _isSeeking ? _seekPosition : position;
-            final value = duration.inMilliseconds > 0 ? displayPos.inMilliseconds / duration.inMilliseconds : 0.0;
-
+            final value = duration.inMilliseconds > 0
+                ? displayPos.inMilliseconds / duration.inMilliseconds
+                : 0.0;
             return SizedBox(
               height: 20,
               child: SliderTheme(
                 data: SliderThemeData(
                   trackHeight: 3,
-                  thumbShape: RoundSliderThumbShape(enabledThumbRadius: _isSeeking ? 8 : 5),
+                  thumbShape: RoundSliderThumbShape(
+                      enabledThumbRadius: _isSeeking ? 8 : 5),
                   overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
                   activeTrackColor: Colors.white,
                   inactiveTrackColor: Colors.white.withValues(alpha: 0.3),
@@ -1252,16 +1461,18 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                   overlayColor: Colors.white.withValues(alpha: 0.2),
                 ),
                 child: Slider(
-                  value: value.clamp(0.0, 1.0),
+                  value: value.clamp(0.0, 1.0).toDouble(),
                   onChanged: (v) {
                     _hideTimer?.cancel();
                     setState(() {
                       _isSeeking = true;
-                      _seekPosition = Duration(milliseconds: (duration.inMilliseconds * v).round());
+                      _seekPosition =
+                          Duration(milliseconds: (duration.inMilliseconds * v).round());
                     });
                   },
                   onChangeEnd: (v) {
-                    player.seek(Duration(milliseconds: (duration.inMilliseconds * v).round()));
+                    player.seek(
+                        Duration(milliseconds: (duration.inMilliseconds * v).round()));
                     setState(() => _isSeeking = false);
                     _startHideTimer();
                   },
@@ -1276,15 +1487,24 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
   Widget _buildShortcutsHint() {
     const shortcuts = [
-      ('Space', '暂停/播放'), ('M', '静音'), ('Enter', '全屏'), ('Esc', '退出全屏'), ('←→', '快退/快进 5s'), ('↑↓', '音量 ±5')
+      ('Space', '暂停/播放'),
+      ('M', '静音'),
+      ('Enter', '全屏'),
+      ('Esc', '退出全屏'),
+      ('←→', '快退/快进 5s'),
+      ('↑↓', '音量 ±5'),
     ];
     return Align(
       alignment: Alignment.centerRight,
       child: Padding(
-        padding: EdgeInsets.only(right: 12, top: MediaQuery.of(context).padding.top + 48),
+        padding: EdgeInsets.only(
+            right: 12, top: MediaQuery.of(context).padding.top + 48),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(color: Colors.black38, borderRadius: BorderRadius.circular(6)),
+          decoration: BoxDecoration(
+            color: Colors.black38,
+            borderRadius: BorderRadius.circular(6),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1294,8 +1514,17 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(width: 42, child: Text(s.$1, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600, fontFamily: 'monospace'))),
-                    Text(s.$2, style: const TextStyle(color: Colors.white70, fontSize: 10)),
+                    SizedBox(
+                      width: 42,
+                      child: Text(s.$1,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              fontFamily: 'monospace')),
+                    ),
+                    Text(s.$2,
+                        style: const TextStyle(color: Colors.white70, fontSize: 10)),
                   ],
                 ),
               );
@@ -1305,11 +1534,19 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       ),
     );
   }
+
+  // ========== 工具方法（文件1缺失，必须补上） ==========
+  String _formatDuration(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '$m:$s';
+  }
 }
 
 // ================= 辅助组件 =================
-
 enum _VerticalZone { none, brightness, volume }
+
 enum _VideoOrientation { auto, portrait, landscape }
 
 class _AdjustIndicator extends StatelessWidget {
@@ -1317,30 +1554,48 @@ class _AdjustIndicator extends StatelessWidget {
   final String label;
   final double fraction;
 
-  const _AdjustIndicator({required this.icon, required this.label, required this.fraction});
+  const _AdjustIndicator({
+    required this.icon,
+    required this.label,
+    required this.fraction,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 148,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, color: Colors.white, size: 26),
           const SizedBox(height: 6),
-          Text(label, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+          Text(label,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           SizedBox(
             height: 64,
             child: Stack(
               alignment: Alignment.bottomCenter,
               children: [
-                Container(width: 5, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(3))),
+                Container(
+                  width: 5,
+                  decoration: BoxDecoration(
+                      color: Colors.white24, borderRadius: BorderRadius.circular(3)),
+                ),
                 FractionallySizedBox(
-                  heightFactor: fraction.clamp(0.0, 1.0),
-                  child: Container(width: 5, decoration: BoxDecoration(color: const Color(0xFFA8C65A), borderRadius: BorderRadius.circular(3))),
+                  heightFactor: fraction.clamp(0.0, 1.0).toDouble(),
+                  child: Container(
+                    width: 5,
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFA8C65A),
+                        borderRadius: BorderRadius.circular(3)),
+                  ),
                 ),
               ],
             ),
@@ -1353,19 +1608,25 @@ class _AdjustIndicator extends StatelessWidget {
 
 class _DragSeekBubble extends StatelessWidget {
   final String text;
+
   const _DragSeekBubble({required this.text});
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.circular(8),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(Icons.schedule, color: Colors.white, size: 16),
           const SizedBox(width: 6),
-          Text(text, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+          Text(text,
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -1374,19 +1635,24 @@ class _DragSeekBubble extends StatelessWidget {
 
 class _PlayPauseFlash extends StatefulWidget {
   final bool isPlaying;
+
   const _PlayPauseFlash({super.key, required this.isPlaying});
 
   @override
   State<_PlayPauseFlash> createState() => _PlayPauseFlashState();
 }
 
-class _PlayPauseFlashState extends State<_PlayPauseFlash> with SingleTickerProviderStateMixin {
+class _PlayPauseFlashState extends State<_PlayPauseFlash>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 620))..forward();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    )..forward();
   }
 
   @override
@@ -1408,7 +1674,7 @@ class _PlayPauseFlashState extends State<_PlayPauseFlash> with SingleTickerProvi
           decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
           child: Icon(
             widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            color: Colors.white,
+             color: Colors.white,
             size: 46,
           ),
         ),
