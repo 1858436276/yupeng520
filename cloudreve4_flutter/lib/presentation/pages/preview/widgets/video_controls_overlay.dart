@@ -58,6 +58,11 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   bool _isSeeking = false;
   Duration _seekPosition = Duration.zero;
 
+  // 进度平滑推进相关
+  final ValueNotifier<Duration> _positionNotifier = ValueNotifier(Duration.zero);
+  Timer? _positionTimer;
+  StreamSubscription<Duration>? _positionSub;
+
   bool _isFullscreen = false;
   late int _playlistIndex;
   late String _title;
@@ -99,6 +104,8 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   bool _stopAfterCurrent = false;
   StreamSubscription<bool>? _completedSub;
 
+  String _currentSoundEffect = '原声';
+
   bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   @override
@@ -109,9 +116,31 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     _startHideTimer();
     if (_isDesktop) windowManager.addListener(this);
     _initAutoOrientation();
+    
     _completedSub = player.stream.completed.listen((completed) {
       if (completed) _handlePlaybackCompleted();
     });
+
+    // 初始化并监听真实进度
+    _positionNotifier.value = player.state.position;
+    _positionSub = player.stream.position.listen((pos) {
+      if (!_isSeeking && !_dragSeeking) {
+        _positionNotifier.value = pos;
+      }
+    });
+
+    // 每 200ms 平滑推进进度，解决 1 秒跳一下的问题
+    _positionTimer = Timer.periodic(const Duration(milliseconds: 200), (timer) {
+      if (mounted && player.state.playing && !_isSeeking && !_dragSeeking) {
+        final current = _positionNotifier.value;
+        final duration = player.state.duration;
+        if (current < duration) {
+          final next = current + const Duration(milliseconds: 200);
+          _positionNotifier.value = next > duration ? duration : next;
+        }
+      }
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focusNode.requestFocus();
@@ -128,8 +157,12 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     _sleepTimer?.cancel();
     _videoParamsSub?.cancel();
     _completedSub?.cancel();
+    _positionTimer?.cancel();
+    _positionSub?.cancel();
+    _positionNotifier.dispose();
     _focusNode.dispose();
     if (_isDesktop) windowManager.removeListener(this);
+    
     if (_isFullscreen) {
       _doExitFullscreen();
     } else if (!_isDesktop) {
@@ -274,7 +307,12 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
   void _onBack() {
     if (_isFullscreen) {
-      _doExitFullscreen().then((_) => mounted ? setState(() {}) : null);
+      _doExitFullscreen().then((_) {
+        if (mounted) {
+          setState(() {});
+          Navigator.of(context).pop(); 
+        }
+      });
     } else {
       Navigator.of(context).pop();
     }
@@ -374,10 +412,10 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     _dragStartDx = details.localPosition.dx;
     setState(() {
       _dragSeeking = true;
-      _dragStartFraction = player.state.position.inMilliseconds / dur.inMilliseconds;
-      _dragBubblePosition = player.state.position;
+      _dragStartFraction = _positionNotifier.value.inMilliseconds / dur.inMilliseconds;
+      _dragBubblePosition = _positionNotifier.value;
       _isSeeking = true;
-      _seekPosition = player.state.position;
+      _seekPosition = _positionNotifier.value;
     });
   }
 
@@ -398,6 +436,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   void _onDragSeekEnd(DragEndDetails details) {
     if (!_dragSeeking) return;
     player.seek(_seekPosition);
+    _positionNotifier.value = _seekPosition;
     setState(() {
       _dragSeeking = false;
       _isSeeking = false;
@@ -465,11 +504,15 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     } else if (key == LogicalKeyboardKey.escape && _isFullscreen) {
       _onBack();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
-      final pos = player.state.position - const Duration(seconds: 5);
-      player.seek(pos < Duration.zero ? Duration.zero : pos);
+      final pos = _positionNotifier.value - const Duration(seconds: 5);
+      final target = pos < Duration.zero ? Duration.zero : pos;
+      player.seek(target);
+      _positionNotifier.value = target;
     } else if (key == LogicalKeyboardKey.arrowRight) {
-      final pos = player.state.position + const Duration(seconds: 5);
-      player.seek(pos > player.state.duration ? player.state.duration : pos);
+      final pos = _positionNotifier.value + const Duration(seconds: 5);
+      final target = pos > player.state.duration ? player.state.duration : pos;
+      player.seek(target);
+      _positionNotifier.value = target;
     } else if (key == LogicalKeyboardKey.arrowUp) {
       player.setVolume((player.state.volume + 5).clamp(0.0, 100.0).toDouble());
     } else if (key == LogicalKeyboardKey.arrowDown) {
@@ -490,6 +533,94 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     _mouseHoverTimer = Timer(const Duration(seconds: 1), () {
       if (mounted && !_isLongPressing && !_isSeeking) _hideControls();
     });
+  }
+
+  // ========== 音效功能 ==========
+  void _setSoundEffect(String effect) {
+    setState(() => _currentSoundEffect = effect);
+    try {
+      final platform = player.platform;
+      if (platform != null) {
+        String filter = '';
+        switch (effect) {
+          case '低音增强':
+            filter = "firequalizer=gain_entry='entry(32,6);entry(64,5);entry(125,3);entry(250,1);entry(500,0);entry(1000,0);entry(2000,0);entry(4000,0);entry(8000,0);entry(16000,0)'";
+            break;
+          case '人声增强':
+            filter = "firequalizer=gain_entry='entry(32,-4);entry(64,-2);entry(125,0);entry(250,2);entry(500,4);entry(1000,5);entry(2000,4);entry(4000,2);entry(8000,0);entry(16000,-2)'";
+            break;
+          case '流行':
+            filter = "firequalizer=gain_entry='entry(32,-2);entry(64,0);entry(125,2);entry(250,4);entry(500,2);entry(1000,0);entry(2000,2);entry(4000,4);entry(8000,2);entry(16000,0)'";
+            break;
+          case '摇滚':
+            filter = "firequalizer=gain_entry='entry(32,5);entry(64,4);entry(125,2);entry(250,0);entry(500,-2);entry(1000,-2);entry(2000,0);entry(4000,2);entry(8000,4);entry(16000,5)'";
+            break;
+          case '原声':
+          default:
+            filter = "";
+            break;
+        }
+        (platform as dynamic).setProperty('af', filter);
+      }
+    } catch (e) {
+      debugPrint('设置音效失败: $e');
+    }
+  }
+
+  void _showAudioEffectsPanel() {
+    _hideTimer?.cancel();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text('音效均衡器', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
+                  ),
+                  const Divider(height: 1, color: Colors.white12),
+                  const SizedBox(height: 20),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Wrap(
+                      spacing: 12, runSpacing: 12,
+                      children: ['原声', '流行', '摇滚', '低音增强', '人声增强'].map((effect) {
+                        final selected = _currentSoundEffect == effect;
+                        return GestureDetector(
+                          onTap: () {
+                            _setSoundEffect(effect);
+                            setModalState(() {});
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: selected ? _themeGreen.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
+                              border: Border.all(color: selected ? _themeGreen : Colors.transparent, width: 1),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              effect,
+                              style: TextStyle(color: selected ? _themeGreen : Colors.white70, fontSize: 14, fontWeight: selected ? FontWeight.bold : FontWeight.normal),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 40),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() => _startHideTimer());
   }
 
   // ========== 弹窗菜单 ==========
@@ -612,6 +743,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       _title = file.name;
       _controlsVisible = true;
     });
+    _positionNotifier.value = Duration.zero;
     try {
       await widget.onSwitchVideo?.call(file, player);
     } catch (e) {
@@ -868,7 +1000,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                                 _buildActionButton(Icons.info_outline, '技术信息', () {
                                   Navigator.of(ctx).pop();
                                   ToastHelper.info(
-                                      '分辨率: ${_videoWidth}x$_videoHeight | 当前时间: ${_formatDuration(player.state.position)}');
+                                      '分辨率: ${_videoWidth}x$_videoHeight | 当前时间: ${_formatDuration(_positionNotifier.value)}');
                                 }),
                                 _buildActionButton(Icons.copy, '复制剧名', () {
                                   Clipboard.setData(ClipboardData(text: _title));
@@ -1053,11 +1185,10 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
             stream: player.stream.completed,
             builder: (context, snapshot) {
               if (!(snapshot.data ?? false)) return const SizedBox.shrink();
-              return StreamBuilder<Duration>(
-                stream: player.stream.position,
-                initialData: player.state.position,
-                builder: (context, posSnapshot) {
-                  if ((posSnapshot.data ?? Duration.zero) < player.state.duration) {
+              return ValueListenableBuilder<Duration>(
+                valueListenable: _positionNotifier,
+                builder: (context, pos, _) {
+                  if (pos < player.state.duration) {
                     return const SizedBox.shrink();
                   }
                   return Center(
@@ -1065,6 +1196,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
                         player.seek(Duration.zero);
+                        _positionNotifier.value = Duration.zero;
                         player.play();
                       },
                       child: Container(
@@ -1112,7 +1244,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
               duration: const Duration(milliseconds: 250),
               child: IgnorePointer(
                 ignoring: !_controlsVisible,
-                                child: _buildShortcutsHint(),
+                child: _buildShortcutsHint(),
               ),
             ),
           Align(
@@ -1311,113 +1443,137 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
   // 底栏：大圆角深色卡片
   Widget _buildBottomBar() {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white12),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                _formatDuration(_isSeeking ? _seekPosition : player.state.position),
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontFeatures: [FontFeature.tabularFigures()]),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: _buildSeekBar()),
-              const SizedBox(width: 12),
-              Text(
-                '-${_formatDuration(player.state.duration - (_isSeeking ? _seekPosition : player.state.position))}',
-                style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 13,
-                    fontFeatures: [FontFeature.tabularFigures()]),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                icon: Icon(_isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-                    color: Colors.white, size: 24),
-                onPressed: _toggleFullscreen,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton(
-                icon: Icon(
-                    player.state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 32),
-                onPressed: _togglePlayPause,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    children: [
-                      if (widget.onCast != null) ...[
-                        _buildPillButton(
-                            icon: Icons.cast,
-                            label: '投屏',
-                            onTap: widget.onCast!),
+    // 拦截底栏点击事件，防止点击到空白处触发隐藏控制栏
+    return GestureDetector(
+      onTap: () {}, 
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                // 【修复】使用 ValueListenableBuilder 监听实时平滑进度
+                ValueListenableBuilder<Duration>(
+                  valueListenable: _positionNotifier,
+                  builder: (context, pos, _) {
+                    final displayPos = _isSeeking ? _seekPosition : pos;
+                    return Text(
+                      _formatDuration(displayPos),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontFeatures: [FontFeature.tabularFigures()]),
+                    );
+                  },
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: _buildSeekBar()),
+                const SizedBox(width: 12),
+                // 【修复】剩余时间同样使用监听
+                ValueListenableBuilder<Duration>(
+                  valueListenable: _positionNotifier,
+                  builder: (context, pos, _) {
+                    final displayPos = _isSeeking ? _seekPosition : pos;
+                    final remaining = player.state.duration - displayPos;
+                    return Text(
+                      '-${_formatDuration(remaining.isNegative ? Duration.zero : remaining)}',
+                      style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 13,
+                          fontFeatures: [FontFeature.tabularFigures()]),
+                    );
+                  },
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  icon: Icon(_isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                      color: Colors.white, size: 24),
+                  onPressed: _toggleFullscreen,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  icon: Icon(
+                      player.state.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 32),
+                  onPressed: _togglePlayPause,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: Row(
+                      children: [
+                        if (widget.onCast != null) ...[
+                          _buildPillButton(
+                              icon: Icons.cast,
+                              label: '投屏',
+                              onTap: widget.onCast!),
+                          const SizedBox(width: 8),
+                        ],
+                        if (widget.playlist != null && widget.playlist!.length > 1)
+                          _buildPillButton(
+                              icon: Icons.grid_view_rounded,
+                              label: '选集',
+                              onTap: _showPlaylist),
                         const SizedBox(width: 8),
-                      ],
-                      if (widget.playlist != null && widget.playlist!.length > 1)
                         _buildPillButton(
-                            icon: Icons.grid_view_rounded,
-                            label: '选集',
-                            onTap: _showPlaylist),
-                      const SizedBox(width: 8),
-                      _buildPillButton(
-                          icon: Icons.speed_rounded,
-                          label: '${player.state.rate}x',
-                          onTap: _showSpeedMenu),
-                      const SizedBox(width: 8),
-                      _buildPillButton(
-                          icon: Icons.hd_outlined,
-                          label: _videoHeight > 0 ? '${_videoHeight}P' : '画质',
-                          onTap: () => ToastHelper.info(
-                              '当前分辨率: ${_videoWidth}x$_videoHeight')),
-                      const SizedBox(width: 8),
-                      _buildPillButton(
-                          icon: Icons.subtitles_outlined,
-                          label: '音轨',
-                          onTap: _showTrackMenu),
-                      const SizedBox(width: 8),
-                      if (!_isDesktop) ...[
-                        _buildPillButton(
-                            icon: Icons.screen_rotation_rounded,
-                            label: '旋转',
-                            onTap: _toggleOrientation),
+                            icon: Icons.speed_rounded,
+                            label: '${player.state.rate}x',
+                            onTap: _showSpeedMenu),
                         const SizedBox(width: 8),
+                        _buildPillButton(
+                            icon: Icons.graphic_eq_rounded,
+                            label: '音效',
+                            onTap: _showAudioEffectsPanel),
+                        const SizedBox(width: 8),
+                        _buildPillButton(
+                            icon: Icons.hd_outlined,
+                            label: _videoHeight > 0 ? '${_videoHeight}P' : '画质',
+                            onTap: () => ToastHelper.info(
+                                '当前分辨率: ${_videoWidth}x$_videoHeight')),
+                        const SizedBox(width: 8),
+                        _buildPillButton(
+                            icon: Icons.subtitles_outlined,
+                            label: '音轨',
+                            onTap: _showTrackMenu),
+                        const SizedBox(width: 8),
+                        if (!_isDesktop) ...[
+                          _buildPillButton(
+                              icon: Icons.screen_rotation_rounded,
+                              label: '旋转',
+                              onTap: _toggleOrientation),
+                          const SizedBox(width: 8),
+                        ],
+                        _buildPillButton(
+                            icon: Icons.settings_rounded,
+                            label: '设置',
+                            onTap: _showSettingsPanel),
                       ],
-                      _buildPillButton(
-                          icon: Icons.settings_rounded,
-                          label: '设置',
-                          onTap: _showSettingsPanel),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1452,16 +1608,14 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
   Widget _buildSeekBar() {
     return StreamBuilder<Duration>(
-      stream: player.stream.position,
-      initialData: player.state.position,
-      builder: (context, posSnapshot) {
-        return StreamBuilder<Duration>(
-          stream: player.stream.duration,
-          initialData: player.state.duration,
-          builder: (context, durSnapshot) {
-            final position = posSnapshot.data ?? Duration.zero;
-            final duration = durSnapshot.data ?? Duration.zero;
-            final displayPos = _isSeeking ? _seekPosition : position;
+      stream: player.stream.duration,
+      initialData: player.state.duration,
+      builder: (context, durSnapshot) {
+        final duration = durSnapshot.data ?? Duration.zero;
+        return ValueListenableBuilder<Duration>(
+          valueListenable: _positionNotifier,
+          builder: (context, pos, _) {
+            final displayPos = _isSeeking ? _seekPosition : pos;
             final value = duration.inMilliseconds > 0
                 ? displayPos.inMilliseconds / duration.inMilliseconds
                 : 0.0;
@@ -1480,19 +1634,31 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                 ),
                 child: Slider(
                   value: value.clamp(0.0, 1.0).toDouble(),
-                  onChanged: (v) {
+                  onChangeStart: (v) {
                     _hideTimer?.cancel();
+                    _mouseHoverTimer?.cancel();
                     setState(() {
                       _isSeeking = true;
-                      _seekPosition =
-                          Duration(milliseconds: (duration.inMilliseconds * v).round());
+                      _seekPosition = Duration(milliseconds: (duration.inMilliseconds * v).round());
+                    });
+                  },
+                  onChanged: (v) {
+                    setState(() {
+                      _seekPosition = Duration(milliseconds: (duration.inMilliseconds * v).round());
                     });
                   },
                   onChangeEnd: (v) {
-                    player.seek(
-                        Duration(milliseconds: (duration.inMilliseconds * v).round()));
-                    setState(() => _isSeeking = false);
+                    final target = Duration(milliseconds: (duration.inMilliseconds * v).round());
+                    player.seek(target);
+                    // 同步更新本地 notifier，防止界面因等待流更新而产生回弹闪烁
+                    _positionNotifier.value = target;
+                    Future.delayed(const Duration(milliseconds: 300), () {
+                      if (mounted && _isSeeking) {
+                        setState(() => _isSeeking = false);
+                      }
+                    });
                     _startHideTimer();
+                    if (_isDesktop) _startMouseHoverTimer();
                   },
                 ),
               ),
@@ -1699,4 +1865,3 @@ class _PlayPauseFlashState extends State<_PlayPauseFlash>
     );
   }
 }
-
