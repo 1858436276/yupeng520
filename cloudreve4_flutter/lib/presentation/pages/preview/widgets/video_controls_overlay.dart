@@ -23,6 +23,7 @@ class VideoControlsOverlay extends StatefulWidget {
   final String hwdecMode;
   final ValueChanged<String>? onSetHwdec;
   final VoidCallback? onMiniPlayer;
+  final VoidCallback? onCast;
 
   const VideoControlsOverlay({
     super.key,
@@ -37,6 +38,7 @@ class VideoControlsOverlay extends StatefulWidget {
     this.hwdecMode = 'auto',
     this.onSetHwdec,
     this.onMiniPlayer,
+    this.onCast,
   });
 
   @override
@@ -46,7 +48,6 @@ class VideoControlsOverlay extends StatefulWidget {
 class _VideoControlsOverlayState extends State<VideoControlsOverlay> with WindowListener {
   Player get player => widget.state.widget.controller.player;
 
-  // 主题色：截图中的黄绿色
   static const Color _themeGreen = Color(0xFFA8C65A);
 
   bool _controlsVisible = true;
@@ -65,7 +66,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   bool _userOrientationOverride = false;
   StreamSubscription<VideoParams>? _videoParamsSub;
 
-  // 视频元数据
   int _videoWidth = 0;
   int _videoHeight = 0;
 
@@ -84,7 +84,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
 
   bool _dragSeeking = false;
   double _dragStartFraction = 0.0;
-  // 手势起点 x，用于累计位移（避免每帧只取单帧增量导致"只能点划"）
   double _dragStartDx = 0.0;
   Duration _dragBubblePosition = Duration.zero;
 
@@ -95,7 +94,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
   final FocusNode _focusNode = FocusNode();
   Timer? _mouseHoverTimer;
 
-  // --- 定时关闭与自动连播状态 ---
   Timer? _sleepTimer;
   bool _autoPlayNext = true;
   bool _stopAfterCurrent = false;
@@ -228,6 +226,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
         : _VideoOrientation.landscape;
     setState(() => _orientation = next);
     _applyOrientation();
+    _startHideTimer();
   }
 
   @override
@@ -347,12 +346,11 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     if (!_verticalAdjusting) return;
     final height = _verticalDragStartHeight;
     if (height <= 0) return;
-    // 相对手势起点的累计位移：上滑增大、下滑减小
     final delta = (_verticalDragStartDy - details.localPosition.dy) / height;
     if (_verticalZone == _VerticalZone.brightness) {
-      _brightness = (_brightnessStart + delta).clamp(0.0, 1.0);
+      _brightness = (_brightnessStart + delta).clamp(0.0, 1.0).toDouble();
     } else {
-      _volumeValue = (_volumeStart + delta * 100).clamp(0.0, 100.0);
+      _volumeValue = (_volumeStart + delta * 100).clamp(0.0, 100.0).toDouble();
       player.setVolume(_volumeValue);
     }
     setState(() {});
@@ -420,6 +418,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
       if (mounted && _playPauseFlashSerial != 0) setState(() => _playPauseFlashSerial = 0);
     });
   }
+
   void _onLongPressStart() {
     _hideTimer?.cancel();
     _rateBeforeLongPress = player.state.rate;
@@ -542,7 +541,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
           ],
         ),
       ),
-    );
+    ).whenComplete(() => _startHideTimer());
   }
 
   Future<void> _showPlaylist() async {
@@ -603,7 +602,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
           ],
         ),
       ),
-    );
+    ).whenComplete(() => _startHideTimer());
   }
 
   Future<void> _switchVideo(FileModel file, int index) async {
@@ -1113,7 +1112,7 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
               duration: const Duration(milliseconds: 250),
               child: IgnorePointer(
                 ignoring: !_controlsVisible,
-                child: _buildShortcutsHint(),
+                                child: _buildShortcutsHint(),
               ),
             ),
           Align(
@@ -1286,6 +1285,11 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
               ],
             ),
           ),
+          if (widget.onCast != null)
+            IconButton(
+              icon: const Icon(Icons.cast, color: Colors.white, size: 24),
+              onPressed: widget.onCast,
+            ),
           if (widget.onMiniPlayer != null)
             IconButton(
               icon: const Icon(Icons.picture_in_picture_alt_outlined,
@@ -1367,6 +1371,13 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                   physics: const BouncingScrollPhysics(),
                   child: Row(
                     children: [
+                      if (widget.onCast != null) ...[
+                        _buildPillButton(
+                            icon: Icons.cast,
+                            label: '投屏',
+                            onTap: widget.onCast!),
+                        const SizedBox(width: 8),
+                      ],
                       if (widget.playlist != null && widget.playlist!.length > 1)
                         _buildPillButton(
                             icon: Icons.grid_view_rounded,
@@ -1389,6 +1400,13 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
                           label: '音轨',
                           onTap: _showTrackMenu),
                       const SizedBox(width: 8),
+                      if (!_isDesktop) ...[
+                        _buildPillButton(
+                            icon: Icons.screen_rotation_rounded,
+                            label: '旋转',
+                            onTap: _toggleOrientation),
+                        const SizedBox(width: 8),
+                      ],
                       _buildPillButton(
                           icon: Icons.settings_rounded,
                           label: '设置',
@@ -1535,7 +1553,6 @@ class _VideoControlsOverlayState extends State<VideoControlsOverlay> with Window
     );
   }
 
-  // ========== 工具方法（文件1缺失，必须补上） ==========
   String _formatDuration(Duration d) {
     final h = d.inHours;
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
@@ -1674,7 +1691,7 @@ class _PlayPauseFlashState extends State<_PlayPauseFlash>
           decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
           child: Icon(
             widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-             color: Colors.white,
+            color: Colors.white,
             size: 46,
           ),
         ),
@@ -1682,3 +1699,4 @@ class _PlayPauseFlashState extends State<_PlayPauseFlash>
     );
   }
 }
+
