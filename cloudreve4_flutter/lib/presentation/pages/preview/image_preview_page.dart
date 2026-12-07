@@ -57,6 +57,11 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   bool _saving = false;
   bool _sharing = false;
 
+  // --- 下滑关闭相关状态 ---
+  double _pullDownOffset = 0.0;
+  double? _startY;
+  bool _isDraggingDown = false;
+
   bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   FileModel get _currentFile => _images[_index];
@@ -158,6 +163,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
       _isLoading = true;
       _errorMessage = null;
       _imageUrl = null;
+      _pullDownOffset = 0;
     });
     _loadImageUrl();
   }
@@ -186,13 +192,56 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     _animateScaleTo(target);
   }
 
-  void _onPullDown(DragEndDetails details) {
-    final scale = _photoController.scale ?? 1.0;
-    if (scale > 1.05) return;
-    final velocity = details.primaryVelocity ?? 0;
-    if (velocity > 700) {
-      Navigator.of(context).pop();
+  // 替换掉原来的 _onPullDown
+  void _handlePointerDown(PointerDownEvent event) {
+    // 仅在图片未放大时允许下拉手势
+    if ((_photoController.scale ?? 1.0) > 1.05) return;
+    _startY = event.position.dy;
+    _isDraggingDown = false;
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (_startY == null) return;
+    // 如果此时图片被放大（比如多指缩放），取消下拉
+    if ((_photoController.scale ?? 1.0) > 1.05) {
+      _startY = null;
+      setState(() => _pullDownOffset = 0);
+      return;
     }
+
+    final dy = event.position.dy - _startY!;
+    // 只处理向下滑动
+    if (dy > 0) {
+      _isDraggingDown = true;
+      setState(() {
+        // 增加阻力系数
+        _pullDownOffset = dy * 0.7;
+      });
+    } else if (_isDraggingDown && dy < 0) {
+      // 如果已经触发下拉，向上滑动可以收回
+      setState(() {
+        _pullDownOffset = (dy * 0.7).clamp(0.0, double.infinity);
+      });
+    }
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    if (_isDraggingDown) {
+      _isDraggingDown = false;
+      if (_pullDownOffset > 120) {
+        Navigator.of(context).pop();
+      } else {
+        // 距离不够，回弹
+        setState(() => _pullDownOffset = 0);
+      }
+    }
+    _startY = null;
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    _startY = null;
+    _isDraggingDown = false;
+    setState(() => _pullDownOffset = 0);
   }
 
   void _rotate() {
@@ -269,23 +318,26 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
 
   @override
   Widget build(BuildContext context) {
+    // 动态计算背景透明度（下拉时逐渐透明）
+    final bgOpacity = (1 - _pullDownOffset / 300).clamp(0.0, 1.0);
+
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Colors.black.withValues(alpha: bgOpacity),
       body: Stack(
         fit: StackFit.expand,
         children: [
           _buildBody(),
           
           // 左右切换按钮（悬浮在两侧）
-          if (_images.length > 1)
+          if (_images.length > 1 && _pullDownOffset == 0)
             IgnorePointer(
               ignoring: !_showOverlay,
               child: AnimatedOpacity(
                 opacity: _showOverlay ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 220),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween, // 修复：保证左右两端对齐
-                  crossAxisAlignment: CrossAxisAlignment.center, // 修复：保证垂直高度一致
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(left: 16),
@@ -300,21 +352,22 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
               ),
             ),
             
-          // 顶部与底部控制栏
-          AnimatedOpacity(
-            opacity: _showOverlay ? 1.0 : 0.0,
-            duration: const Duration(milliseconds: 220),
-            child: IgnorePointer(
-              ignoring: !_showOverlay,
-              child: Column(
-                children: [
-                  _buildTopBar(),
-                  const Spacer(),
-                  _buildBottomBar(),
-                ],
+          // 顶部与底部控制栏（下拉时隐藏）
+          if (_pullDownOffset == 0)
+            AnimatedOpacity(
+              opacity: _showOverlay ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 220),
+              child: IgnorePointer(
+                ignoring: !_showOverlay,
+                child: Column(
+                  children: [
+                    _buildTopBar(),
+                    const Spacer(),
+                    _buildBottomBar(),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -424,11 +477,9 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   // 底栏：大圆角深色卡片，右侧胶囊按钮
   Widget _buildBottomBar() {
     final size = _currentFile.size;
-    // 修复：获取底部安全区域（兼容手势条/导航栏）
     final bottomSafeArea = MediaQuery.of(context).padding.bottom;
 
     return Container(
-      // 修复：动态加上安全区域高度
       margin: EdgeInsets.only(left: 16, right: 16, bottom: 20 + bottomSafeArea),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
@@ -445,7 +496,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '下滑关闭 · 双击缩放',
+                '双指缩放 · 双击放大 · 下拉关闭',
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.6),
                   fontSize: 12,
@@ -603,31 +654,52 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     }
 
     return Listener(
+      // 处理鼠标滚轮缩放（桌面端）
       onPointerSignal: (signal) {
         if (signal is PointerScrollEvent) _onPointerSignal(signal);
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _toggleOverlay,
-        onDoubleTap: _onDoubleTap,
-        onVerticalDragEnd: _onPullDown,
-        child: RotatedBox(
-          quarterTurns: _quarterTurns,
-          child: PhotoView(
-            controller: _photoController,
-            imageProvider: CachedNetworkImageProvider(
-              _imageUrl!,
-              cacheManager: CacheManagerService.instance.manager,
+      // 处理下拉关闭（手指）
+      onPointerDown: _handlePointerDown,
+      onPointerMove: _handlePointerMove,
+      onPointerUp: _handlePointerUp,
+      onPointerCancel: _handlePointerCancel,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0, end: _pullDownOffset),
+        duration: _isDraggingDown ? Duration.zero : const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, child) {
+          // 下拉时图片渐渐缩小，更符合物理直觉
+          final scale = (1 - value / 1200).clamp(0.8, 1.0);
+          return Transform.translate(
+            offset: Offset(0, value),
+            child: Transform.scale(
+              scale: scale,
+              child: child,
             ),
-            minScale: PhotoViewComputedScale.contained,
-            maxScale: PhotoViewComputedScale.covered * 3,
-            initialScale: PhotoViewComputedScale.contained,
-            backgroundDecoration: const BoxDecoration(color: Colors.black),
-            loadingBuilder: (context, event) => const Center(
-              child: CircularProgressIndicator(color: Colors.white70),
-            ),
-            errorBuilder: (context, error, stackTrace) => const Center(
-              child: Icon(Icons.error_outline, size: 48, color: Colors.white54),
+          );
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggleOverlay,
+          onDoubleTap: _onDoubleTap,
+          child: RotatedBox(
+            quarterTurns: _quarterTurns,
+            child: PhotoView(
+              controller: _photoController,
+              imageProvider: CachedNetworkImageProvider(
+                _imageUrl!,
+                cacheManager: CacheManagerService.instance.manager,
+              ),
+              minScale: PhotoViewComputedScale.contained,
+              maxScale: PhotoViewComputedScale.covered * 3,
+              initialScale: PhotoViewComputedScale.contained,
+              backgroundDecoration: const BoxDecoration(color: Colors.transparent),
+              loadingBuilder: (context, event) => const Center(
+                child: CircularProgressIndicator(color: Colors.white70),
+              ),
+              errorBuilder: (context, error, stackTrace) => const Center(
+                child: Icon(Icons.error_outline, size: 48, color: Colors.white54),
+              ),
             ),
           ),
         ),
