@@ -111,16 +111,23 @@ class _AudioPreviewPageState extends State<AudioPreviewPage> {
               ),
             ),
             const SizedBox(height: 3),
-            Text(
-              widget.file.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-                letterSpacing: 0.3,
-              ),
+            // 标题直接监听 Controller 里的当前歌曲
+            ListenableBuilder(
+              listenable: MusicPlayerController.instance,
+              builder: (context, _) {
+                final name = MusicPlayerController.instance.current?.name ?? widget.file.name;
+                return Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                    letterSpacing: 0.3,
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -130,9 +137,9 @@ class _AudioPreviewPageState extends State<AudioPreviewPage> {
         builder: (context, _) {
           final controller = MusicPlayerController.instance;
           final player = controller.player;
-          final current = controller.current;
 
-          if (controller.loading || player == null || current == null) {
+          // 仅在首次没有 player 实例时才全屏加载，避免切歌时全屏白屏
+          if (player == null) {
             return const _PreviewBackdrop(
               child: SizedBox(
                 width: 32,
@@ -145,7 +152,7 @@ class _AudioPreviewPageState extends State<AudioPreviewPage> {
             );
           }
 
-          if (controller.error != null) {
+          if (controller.error != null && controller.error!.isNotEmpty) {
             return _PreviewBackdrop(
               child: Padding(
                 padding: const EdgeInsets.all(32),
@@ -196,15 +203,13 @@ class _AudioPreviewPageState extends State<AudioPreviewPage> {
             );
           }
 
-          // 计算当前曲目索引
-          final currentIndex = widget.files?.indexWhere((f) => f.id == current.id) ?? 0;
-
+          // 将控制权交给 AudioPlayerWidget，实现乐观切歌（立刻切换画面）
           return AudioPlayerWidget(
             player: player,
-            fileName: current.name,
-            file: current,
-            playlist: widget.files,
-            playlistIndex: currentIndex,
+            initialFile: controller.current ?? widget.file,
+            playlist: widget.files ?? [widget.file],
+            initialIndex: widget.initialIndex,
+            entityId: widget.entityId,
             contextHint: widget.contextHint,
           );
         },
@@ -237,19 +242,19 @@ class _PreviewBackdrop extends StatelessWidget {
 /// 音频播放器组件（融合视频大厂风格）
 class AudioPlayerWidget extends StatefulWidget {
   final Player player;
-  final String fileName;
-  final FileModel file;
-  final List<FileModel>? playlist;
-  final int playlistIndex;
+  final FileModel initialFile;
+  final List<FileModel> playlist;
+  final int initialIndex;
+  final String? entityId;
   final String? contextHint;
 
   const AudioPlayerWidget({
     super.key,
     required this.player,
-    required this.fileName,
-    required this.file,
-    this.playlist,
-    this.playlistIndex = 0,
+    required this.initialFile,
+    required this.playlist,
+    this.initialIndex = 0,
+    this.entityId,
     this.contextHint,
   });
 
@@ -258,10 +263,13 @@ class AudioPlayerWidget extends StatefulWidget {
 }
 
 class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
-  // 统一使用视频播放器主题色
   static const Color _themeGreen = Color(0xFFA8C65A);
 
   Player get _player => widget.player;
+
+  late int _currentIndex;
+  late FileModel _currentFile;
+  bool _isLoading = false;
 
   /// 进度条拖动状态
   bool _dragging = false;
@@ -274,23 +282,95 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
   /// 封面模式：true 为黑胶旋转模式，false 为圆角卡片模式
   bool _isVinylMode = true;
 
+  // --- 音效状态 ---
+  String _currentSoundEffect = '原声';
+
   // --- 定时关闭状态 ---
   Timer? _sleepTimer;
 
   @override
-  void didUpdateWidget(covariant AudioPlayerWidget oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.fileName != widget.fileName) {
-      if (_dragging) setState(() => _dragging = false);
-      _artDragging = false;
-      _artDragOffset = 0;
-    }
+  void initState() {
+    super.initState();
+    _currentFile = widget.initialFile;
+    _currentIndex = widget.initialIndex;
+    // 监听 Controller 以确保在加载失败或完成时同步状态
+    MusicPlayerController.instance.addListener(_onControllerChanged);
   }
 
   @override
   void dispose() {
+    MusicPlayerController.instance.removeListener(_onControllerChanged);
     _sleepTimer?.cancel();
     super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final controller = MusicPlayerController.instance;
+    setState(() {
+      _isLoading = controller.loading;
+    });
+    // 如果加载完成，校准当前文件（防止因加载失败或外部操作导致状态不同步）
+    if (!_isLoading && controller.current != null) {
+      if (controller.current!.id != _currentFile.id) {
+        _currentFile = controller.current!;
+        final idx = widget.playlist.indexWhere((f) => f.id == _currentFile.id);
+        if (idx != -1) _currentIndex = idx;
+      }
+    }
+  }
+
+  // ───────────────────────── 切歌控制 ─────────────────────────
+
+  void _handleNext() {
+    if (_isLoading) return; // 加载中禁止连续切
+    if (_currentIndex >= widget.playlist.length - 1) return;
+
+    final nextIndex = _currentIndex + 1;
+    // 1. 乐观更新：立刻切换 UI
+    setState(() {
+      _currentIndex = nextIndex;
+      _currentFile = widget.playlist[nextIndex];
+      _isLoading = true;
+    });
+
+    // 2. 后台异步加载真实音乐
+    MusicPlayerController.instance.next();
+  }
+
+  void _handlePrev() {
+    if (_isLoading) return;
+    if (_currentIndex <= 0) return;
+
+    final prevIndex = _currentIndex - 1;
+    // 1. 乐观更新：立刻切换 UI
+    setState(() {
+      _currentIndex = prevIndex;
+      _currentFile = widget.playlist[prevIndex];
+      _isLoading = true;
+    });
+
+    // 2. 后台异步加载真实音乐
+    MusicPlayerController.instance.prev();
+  }
+
+  void _handlePlayPlaylist(int index) {
+    if (_isLoading || index == _currentIndex) return;
+
+    // 1. 乐观更新：立刻切换 UI
+    setState(() {
+      _currentIndex = index;
+      _currentFile = widget.playlist[index];
+      _isLoading = true;
+    });
+
+    // 2. 后台异步加载真实音乐
+    MusicPlayerController.instance.play(
+      widget.playlist,
+      index,
+      entityId: widget.entityId,
+      contextHint: widget.contextHint,
+    );
   }
 
   @override
@@ -363,9 +443,10 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
         ),
         RepaintBoundary(
           child: ImageFiltered(
+            // 降低模糊值，防止切歌时 GPU 过度渲染导致掉帧卡顿
             imageFilter: ImageFilter.blur(
-              sigmaX: 64,
-              sigmaY: 64,
+              sigmaX: 24,
+              sigmaY: 24,
               tileMode: TileMode.decal,
             ),
             child: Transform.scale(
@@ -373,7 +454,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
               child: Opacity(
                 opacity: 0.45,
                 child: ThumbnailImage(
-                  file: widget.file,
+                  file: _currentFile,
                   contextHint: widget.contextHint,
                   borderRadius: 0,
                   fit: BoxFit.cover,
@@ -403,9 +484,8 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
   // ───────────────────────── 封面 ─────────────────────────
 
   Widget _buildArtwork(double size) {
-    final controller = MusicPlayerController.instance;
-    final canPrev = controller.hasPrev;
-    final canNext = controller.hasNext;
+    final canPrev = _currentIndex > 0 && !_isLoading;
+    final canNext = _currentIndex < widget.playlist.length - 1 && !_isLoading;
 
     return StreamBuilder<bool>(
       stream: _player.stream.playing,
@@ -415,7 +495,6 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
-            // 点击封面切换模式
             setState(() => _isVinylMode = !_isVinylMode);
           },
           onHorizontalDragStart: (_) => setState(() => _artDragging = true),
@@ -453,7 +532,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                // 光晕（随形态变化，黄绿色主题）
+                // 光晕
                 IgnorePointer(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 350),
@@ -473,7 +552,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                     ),
                   ),
                 ),
-                // 封面主体（平滑形变）
+                // 封面主体
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 350),
                   curve: Curves.easeInOutCubic,
@@ -508,9 +587,9 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                   clipBehavior: Clip.antiAlias,
                   child: _ArtworkContent(
                     isVinylMode: _isVinylMode,
-                    playing: playing,
+                    playing: playing && !_isLoading, // 加载时停止旋转
                     size: size,
-                    file: widget.file,
+                    file: _currentFile,
                     contextHint: widget.contextHint,
                   ),
                 ),
@@ -530,11 +609,10 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     });
 
     const threshold = 56.0;
-    final controller = MusicPlayerController.instance;
     if (offset < -threshold && canNext) {
-      controller.next();
+      _handleNext();
     } else if (offset > threshold && canPrev) {
-      controller.prev();
+      _handlePrev();
     }
   }
 
@@ -547,7 +625,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     return Column(
       children: [
         Text(
-          widget.fileName,
+          _currentFile.name,
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -593,8 +671,6 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
   // ───────────────────────── 底栏 (一致风格) ─────────────────────────
 
   Widget _buildBottomBar() {
-    final controller = MusicPlayerController.instance;
-
     return Container(
       margin: const EdgeInsets.only(top: 20, bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -607,7 +683,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 【修复】将进度条与时间文本包裹在监听 position 的 StreamBuilder 中
+          // 进度条与时间
           StreamBuilder<Duration>(
             stream: _player.stream.position,
             initialData: _player.state.position,
@@ -647,41 +723,58 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                   IconButton(
                     icon: Icon(
                       Icons.skip_previous_rounded,
-                      color: controller.hasPrev ? Colors.white : Colors.white24,
+                      color: (_currentIndex > 0 && !_isLoading) ? Colors.white : Colors.white24,
                       size: 30,
                     ),
-                    onPressed: controller.hasPrev ? controller.prev : null,
+                    onPressed: (_currentIndex > 0 && !_isLoading) ? _handlePrev : null,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     tooltip: '上一首',
                   ),
                   const SizedBox(width: 12),
-                  StreamBuilder<bool>(
-                    stream: _player.stream.playing,
-                    initialData: _player.state.playing,
-                    builder: (context, snapshot) {
-                      final playing = snapshot.data ?? false;
-                      return IconButton(
-                        icon: Icon(
-                          playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 36,
+                  
+                  // 加载中显示 Loading 圈，不再因为整个页面刷新而让用户觉得卡住
+                  if (_isLoading)
+                    const SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Padding(
+                        padding: EdgeInsets.all(6.0),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: _themeGreen,
                         ),
-                        onPressed: MusicPlayerController.instance.toggle,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        tooltip: playing ? '暂停' : '播放',
-                      );
-                    },
-                  ),
+                      ),
+                    )
+                  else
+                    StreamBuilder<bool>(
+                      stream: _player.stream.playing,
+                      initialData: _player.state.playing,
+                      builder: (context, snapshot) {
+                        final playing = snapshot.data ?? false;
+                        return IconButton(
+                          icon: Icon(
+                            playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 36,
+                          ),
+                          onPressed: MusicPlayerController.instance.toggle,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          tooltip: playing ? '暂停' : '播放',
+                        );
+                      },
+                    ),
+                    
                   const SizedBox(width: 12),
+                  
                   IconButton(
                     icon: Icon(
                       Icons.skip_next_rounded,
-                      color: controller.hasNext ? Colors.white : Colors.white24,
+                      color: (_currentIndex < widget.playlist.length - 1 && !_isLoading) ? Colors.white : Colors.white24,
                       size: 30,
                     ),
-                    onPressed: controller.hasNext ? controller.next : null,
+                    onPressed: (_currentIndex < widget.playlist.length - 1 && !_isLoading) ? _handleNext : null,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     tooltip: '下一首',
@@ -699,9 +792,9 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      if (widget.playlist != null && widget.playlist!.length > 1)
+                      if (widget.playlist.length > 1)
                         _buildPillButton(icon: Icons.grid_view_rounded, label: '选集', onTap: _showPlaylist),
-                      if (widget.playlist != null && widget.playlist!.length > 1) const SizedBox(width: 8),
+                      if (widget.playlist.length > 1) const SizedBox(width: 8),
                       
                       _buildPillButton(
                         icon: Icons.graphic_eq_rounded, 
@@ -746,7 +839,6 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     );
   }
 
-  // 【修复】接收实时的 position 和 duration 数据
   Widget _buildProgress(Duration position, Duration duration) {
     final maxMs = duration.inMilliseconds.toDouble();
     final hasDuration = maxMs > 0;
@@ -813,7 +905,38 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     );
   }
 
-  // ───────────────────────── 音效面板 ─────────────────────────
+  // ───────────────────────── 音效与均衡器面板 ─────────────────────────
+
+  void _setSoundEffect(String effect) {
+    setState(() => _currentSoundEffect = effect);
+    try {
+      final platform = _player.platform;
+      if (platform != null) {
+        String filter = '';
+        switch (effect) {
+          case '低音增强':
+            filter = "firequalizer=gain_entry='entry(32,6);entry(64,5);entry(125,3);entry(250,1);entry(500,0);entry(1000,0);entry(2000,0);entry(4000,0);entry(8000,0);entry(16000,0)'";
+            break;
+          case '人声增强':
+            filter = "firequalizer=gain_entry='entry(32,-4);entry(64,-2);entry(125,0);entry(250,2);entry(500,4);entry(1000,5);entry(2000,4);entry(4000,2);entry(8000,0);entry(16000,-2)'";
+            break;
+          case '流行':
+            filter = "firequalizer=gain_entry='entry(32,-2);entry(64,0);entry(125,2);entry(250,4);entry(500,2);entry(1000,0);entry(2000,2);entry(4000,4);entry(8000,2);entry(16000,0)'";
+            break;
+          case '摇滚':
+            filter = "firequalizer=gain_entry='entry(32,5);entry(64,4);entry(125,2);entry(250,0);entry(500,-2);entry(1000,-2);entry(2000,0);entry(4000,2);entry(8000,4);entry(16000,5)'";
+            break;
+          case '原声':
+          default:
+            filter = ""; 
+            break;
+        }
+        (platform as dynamic).setProperty('af', filter);
+      }
+    } catch (e) {
+      debugPrint('设置音效失败，当前平台不支持滤镜: $e');
+    }
+  }
 
   void _showAudioEffectsPanel() {
     showModalBottomSheet(
@@ -835,9 +958,27 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                     child: Text('音效与播放设置', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
                   ),
                   const Divider(height: 1, color: Colors.white12),
+                  const SizedBox(height: 16),
+                  
+                  // 1. 均衡器音效
+                  _buildSectionTitle('音效均衡器'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Wrap(
+                      spacing: 12, runSpacing: 12,
+                      children: ['原声', '流行', '摇滚', '低音增强', '人声增强'].map((effect) {
+                        return _buildChip(effect, _currentSoundEffect == effect, () {
+                          _setSoundEffect(effect);
+                          setModalState(() {});
+                        });
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Divider(height: 1, color: Colors.white12),
                   const SizedBox(height: 20),
                   
-                  // 音量调节
+                  // 2. 音量调节
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Row(
@@ -872,7 +1013,8 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                   const Divider(height: 1, color: Colors.white12),
                   const SizedBox(height: 20),
 
-                  // 循环模式
+                  // 3. 循环模式
+                  _buildSectionTitle('播放模式'),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Row(
@@ -909,6 +1051,31 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     );
   }
 
+  Widget _buildSectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Center(child: Text(title, style: const TextStyle(color: Colors.white54, fontSize: 13, fontWeight: FontWeight.w500))),
+    );
+  }
+
+  Widget _buildChip(String label, bool selected, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? _themeGreen.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
+          border: Border.all(color: selected ? _themeGreen : Colors.transparent, width: 1),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(color: selected ? _themeGreen : Colors.white70, fontSize: 14, fontWeight: selected ? FontWeight.bold : FontWeight.normal),
+        ),
+      ),
+    );
+  }
+
   Widget _buildModeChip({required IconData icon, required String label, required bool selected, required VoidCallback onTap}) {
     return GestureDetector(
       onTap: onTap,
@@ -931,7 +1098,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     );
   }
 
-  // ───────────────────────── 弹窗菜单 ─────────────────────────
+  // ───────────────────────── 其它弹窗菜单 ─────────────────────────
 
   void _showSpeedMenu() {
     final rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
@@ -967,7 +1134,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                     ),
                     onTap: () {
                       _player.setRate(rate);
-                      setState(() {}); // 刷新倍速按钮文本
+                      setState(() {}); 
                       Navigator.of(ctx).pop();
                     },
                   ),
@@ -983,7 +1150,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
 
   void _showPlaylist() {
     final playlist = widget.playlist;
-    if (playlist == null || playlist.isEmpty) return;
+    if (playlist.isEmpty) return;
     
     showModalBottomSheet(
       context: context,
@@ -996,7 +1163,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                '播放列表 (${widget.playlistIndex + 1}/${playlist.length})',
+                '播放列表 (${_currentIndex + 1}/${playlist.length})',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.bold),
               ),
             ),
@@ -1008,7 +1175,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                 itemCount: playlist.length,
                 itemBuilder: (context, i) {
                   final file = playlist[i];
-                  final selected = i == widget.playlistIndex;
+                  final selected = i == _currentIndex;
                   return ListTile(
                     leading: Icon(selected ? Icons.play_circle_fill : Icons.play_circle_outline, color: selected ? _themeGreen : Colors.white54),
                     title: Text(
@@ -1019,9 +1186,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                     ),
                     onTap: () {
                       Navigator.of(ctx).pop();
-                      if (i != widget.playlistIndex) {
-                        MusicPlayerController.instance.play(playlist, i);
-                      }
+                      _handlePlayPlaylist(i);
                     },
                   );
                 },
@@ -1046,8 +1211,6 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     });
     ToastHelper.success('已设置 ${duration.inMinutes} 分钟后关闭');
   }
-
-  // ───────────────────────── 滑动设置面板 ─────────────────────────
 
   void _showSettingsPanel() {
     showModalBottomSheet<void>(
@@ -1085,7 +1248,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                           padding: const EdgeInsets.symmetric(horizontal: 20),
                           children: [
                             // 封面模式
-                            _buildSectionTitle('封面模式'),
+                            _buildSectionTitleLeft('封面模式'),
                             Wrap(
                               spacing: 12, runSpacing: 12,
                               children: [
@@ -1096,7 +1259,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                             const SizedBox(height: 28),
 
                             // 定时关闭
-                            _buildSectionTitle('定时关闭'),
+                            _buildSectionTitleLeft('定时关闭'),
                             Wrap(
                               spacing: 12, runSpacing: 12,
                               children: [
@@ -1109,12 +1272,12 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
                             const SizedBox(height: 28),
 
                             // 快捷操作
-                            _buildSectionTitle('快捷操作'),
+                            _buildSectionTitleLeft('快捷操作'),
                             Wrap(
                               spacing: 12, runSpacing: 12,
                               children: [
                                 _buildActionButton(Icons.copy, '复制文件名', () {
-                                  Clipboard.setData(ClipboardData(text: widget.fileName));
+                                  Clipboard.setData(ClipboardData(text: _currentFile.name));
                                   ToastHelper.success('已复制');
                                   Navigator.of(ctx).pop();
                                 }),
@@ -1135,28 +1298,10 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     );
   }
 
-  Widget _buildSectionTitle(String title) {
+  Widget _buildSectionTitleLeft(String title) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Text(title, style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500)),
-    );
-  }
-
-  Widget _buildChip(String label, bool selected, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? _themeGreen.withValues(alpha: 0.2) : Colors.white.withValues(alpha: 0.08),
-          border: Border.all(color: selected ? _themeGreen : Colors.transparent, width: 1),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(color: selected ? _themeGreen : Colors.white70, fontSize: 14, fontWeight: selected ? FontWeight.bold : FontWeight.normal),
-        ),
-      ),
     );
   }
 
