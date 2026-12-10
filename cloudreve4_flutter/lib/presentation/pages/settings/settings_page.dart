@@ -47,7 +47,7 @@ class _SettingsPageState extends State<SettingsPage> {
   static const String _prefKeyIgnoredVersion = 'ignored_app_version';
 
   // ================= 请替换为您真实的 API 接口 =================
-  static const String _apiUrl = 'https://ntnt1.yupeng521.top/733/1.json'; 
+  static const String _apiUrl = 'http://ntnt1.yupeng521.top/733/1.json'; 
   // ==========================================================
 
   @override
