@@ -7,9 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:dio/dio.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:open_file/open_file.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import 'package:cloudreve4_flutter/presentation/providers/admin_provider.dart';
@@ -35,6 +32,8 @@ import 'package:cloudreve4_flutter/services/announcement_service.dart';
 import 'package:cloudreve4_flutter/services/dialog_queue_service.dart';
 import 'package:cloudreve4_flutter/services/app_update_service.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/app_update_dialog.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/version_update_dialog.dart';
+import 'package:cloudreve4_flutter/presentation/widgets/in_app_update_dialog.dart';
 import 'package:cloudreve4_flutter/services/floating_upload_service.dart';
 
 import '../../../router/app_router.dart';
@@ -293,6 +292,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
             if (!mounted) return;
             _showUpdateDialog(
               newVersion: latestVersion,
+              currentVersion: currentVersion,
               log: data['changelog'] ?? '发现新版本，请及时更新。',
               url: data['download_url'] ?? '',
               updateType: data['update_type'] ?? 'external',
@@ -322,6 +322,7 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
 
   void _showUpdateDialog({
     required String newVersion,
+    required String currentVersion,
     required String log,
     required String url,
     required String updateType,
@@ -330,113 +331,34 @@ class _AppShellState extends State<AppShell> with GestureHandlerMixin, TickerPro
     showDialog(
       context: context,
       barrierDismissible: !forceUpdate,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Icon(Icons.system_update, color: Theme.of(ctx).colorScheme.primary),
-            const SizedBox(width: 8),
-            const Text('发现新版本'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('最新版本：V$newVersion', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            Text(log, style: const TextStyle(height: 1.5)),
-          ],
-        ),
-        actions: [
-          if (!forceUpdate)
-            TextButton(
-              onPressed: () async {
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setString('ignored_app_version', newVersion);
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('以后再说', style: TextStyle(color: Colors.grey)),
-            ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _executeUpdate(url, updateType);
-            },
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            ),
-            child: const Text('立即更新'),
-          ),
-        ],
+      builder: (ctx) => VersionUpdateDialog(
+        newVersion: newVersion,
+        currentVersion: currentVersion,
+        log: log,
+        url: url,
+        updateType: updateType,
+        forceUpdate: forceUpdate,
+        onConfirm: (type) => _executeUpdate(url, type, forceUpdate: forceUpdate),
+        onIgnore: () async {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('ignored_app_version', newVersion);
+        },
       ),
     );
   }
 
-  Future<void> _executeUpdate(String url, String type) async {
+  Future<void> _executeUpdate(String url, String type, {bool forceUpdate = false}) async {
     if (type == 'in_app') {
       if (_isDownloadingApp) return;
-      
-      // 1. 权限申请
-      if (Platform.isAndroid) {
-        var status = await Permission.requestInstallPackages.status;
-        if (status.isDenied) {
-          status = await Permission.requestInstallPackages.request();
-        }
-        if (status.isPermanentlyDenied) {
-          ToastHelper.error('请前往设置允许安装未知应用');
-          openAppSettings();
-          return;
-        }
-        if (!status.isGranted) {
-          ToastHelper.error('未获得安装权限，无法更新');
-          return;
-        }
-      }
-
       _isDownloadingApp = true;
-
-      // 2. 弹出下载进度
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => PopScope(
-          canPop: false,
-          child: AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            content: Row(
-              children: const [
-                CircularProgressIndicator(),
-                SizedBox(width: 20),
-                Expanded(child: Text('正在下载最新版本，请稍候...')),
-              ],
-            ),
-          ),
-        ),
-      );
-
       try {
-        Directory? dir = Platform.isAndroid ? await getExternalStorageDirectory() : await getTemporaryDirectory();
-        if (dir == null) throw Exception('无法获取存储路径');
-        
-        String ext = Platform.isAndroid ? '.apk' : (Platform.isWindows ? '.exe' : '.dmg');
-        final savePath = '${dir.path}/update_${DateTime.now().millisecondsSinceEpoch}$ext';
-
-        final dio = Dio();
-        await dio.download(url, savePath);
-
-        if (mounted) Navigator.of(context).pop(); // 关闭弹窗
+        await showInAppUpdateDialog(
+          context,
+          url: url,
+          allowCancel: !forceUpdate,
+        );
+      } finally {
         _isDownloadingApp = false;
-
-        // 3. 调起安装
-        final result = await OpenFile.open(savePath);
-        if (result.type != ResultType.done) {
-          ToastHelper.error('无法自动唤起安装程序，文件已保存至: $savePath');
-        }
-      } catch (e) {
-        if (mounted) Navigator.of(context).pop();
-        _isDownloadingApp = false;
-        ToastHelper.failure('下载失败: $e');
       }
     } else {
       final uri = Uri.tryParse(url);
