@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -95,20 +96,48 @@ class _SettingsPageState extends State<SettingsPage> {
       final response = await Dio().get(
         _apiUrl,
         queryParameters: {'platform': defaultTargetPlatform.name.toLowerCase()},
-        options: Options(connectTimeout: const Duration(seconds: 5), receiveTimeout: const Duration(seconds: 5)),
+        options: Options(
+          connectTimeout: const Duration(seconds: 10), // 增加超时时间
+          receiveTimeout: const Duration(seconds: 10),
+          responseType: ResponseType.json,
+          headers: {
+            // 伪装成浏览器，防止被服务器防火墙（如 Cloudflare）拦截
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'application/json, text/plain, */*',
+          },
+        ),
       );
 
-      if (response.data == null || response.data['code'] != 0) {
-        throw Exception('服务端返回异常');
+      // 打印原始响应，方便排查
+      debugPrint('【更新检测】原始返回: ${response.data}');
+
+      dynamic rawData = response.data;
+      Map<String, dynamic> jsonMap;
+
+      // 兼容处理：如果返回的是字符串，手动解析
+      if (rawData is String) {
+        jsonMap = jsonDecode(rawData) as Map<String, dynamic>;
+      } else if (rawData is Map<String, dynamic>) {
+        jsonMap = rawData;
+      } else {
+        throw Exception('未知的响应格式: ${rawData.runtimeType}');
       }
 
-      final Map<String, dynamic> data = response.data['data'];
-      final String latestVersion = data['version'] ?? _appVersion;
-      final int latestBuild = data['build_number'] ?? _currentBuild;
-      final bool forceUpdate = data['force_update'] ?? false;
-      final String updateType = data['update_type'] ?? 'external';
-      final String downloadUrl = data['download_url'] ?? '';
-      final String updateLog = data['changelog'] ?? '暂无更新说明';
+      // 判断业务状态码
+      if (jsonMap['code'] != 0) {
+        throw Exception('服务端返回异常: ${jsonMap['message'] ?? 'code != 0'}');
+      }
+
+      final Map<String, dynamic> data = jsonMap['data'];
+      if (data == null) throw Exception('响应中缺少 data 字段');
+
+      // 类型安全提取
+      final String latestVersion = data['version']?.toString() ?? _appVersion;
+      final int latestBuild = int.tryParse(data['build_number']?.toString() ?? '') ?? _currentBuild;
+      final bool forceUpdate = data['force_update'] == true;
+      final String updateType = data['update_type']?.toString() ?? 'external';
+      final String downloadUrl = data['download_url']?.toString() ?? '';
+      final String updateLog = data['changelog']?.toString() ?? '暂无更新说明';
 
       final hasUpdate = _isNewVersionAvailable(_appVersion, _currentBuild, latestVersion, latestBuild);
 
@@ -129,9 +158,26 @@ class _SettingsPageState extends State<SettingsPage> {
           ToastHelper.success('当前已是最新版本 V$_appVersion');
         }
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('【更新检测失败】异常信息: $e');
+      debugPrint('$stackTrace');
+      
       if (isManual && mounted) {
-        ToastHelper.failure('检查更新失败: 请检查网络连接');
+        if (e is DioException) {
+          // 网络层错误
+          String errorMsg = '网络错误';
+          if (e.type == DioExceptionType.connectionTimeout || e.type == DioExceptionType.receiveTimeout) {
+            errorMsg = '网络超时，请检查网络连接';
+          } else if (e.type == DioExceptionType.badResponse) {
+            errorMsg = '服务器拒绝访问 (${e.response?.statusCode})';
+          } else if (e.type == DioExceptionType.connectionError) {
+            errorMsg = '无法连接服务器，可能被网络防火墙拦截';
+          }
+          ToastHelper.failure(errorMsg);
+        } else {
+          // 解析或代码错误
+          ToastHelper.failure('检测失败: $e');
+        }
       }
     } finally {
       if (isManual && mounted) setState(() => _isCheckingUpdate = false);
