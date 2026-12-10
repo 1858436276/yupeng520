@@ -337,12 +337,13 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
       _artDragOffset = 0;
     });
 
-    unawaited(MusicPlayerController.instance.play(
+    // 直接调用，无需 unawaited 包装（因为该方法本身返回 void）
+    MusicPlayerController.instance.play(
       widget.playlist,
       index,
       entityId: widget.entityId,
       contextHint: widget.contextHint,
-    ));
+    );
   }
 
   void _handleNext() {
