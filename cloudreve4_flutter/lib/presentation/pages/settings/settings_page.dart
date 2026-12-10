@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,9 +6,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:open_file/open_file.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../../../data/models/user_model.dart';
 import '../../../data/models/user_setting_model.dart';
@@ -19,6 +15,8 @@ import '../../providers/user_setting_provider.dart';
 import '../../widgets/user_avatar.dart';
 import '../../widgets/toast_helper.dart';
 import '../../widgets/desktop_constrained.dart';
+import '../../widgets/version_update_dialog.dart';
+import '../../widgets/in_app_update_dialog.dart';
 import 'profile_edit_page.dart';
 import 'security_settings_page.dart';
 import 'file_preferences_page.dart';
@@ -48,7 +46,7 @@ class _SettingsPageState extends State<SettingsPage> {
   static const String _prefKeyIgnoredVersion = 'ignored_app_version';
 
   // ================= 请替换为您真实的 API 接口 =================
-  static const String _apiUrl = 'http://ntnt1.yupeng521.top/733/1.json'; 
+  static const String _apiUrl = 'http://ntnt1.yupeng521.top/733/1.json';
   // ==========================================================
 
   @override
@@ -87,7 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   // ================= 检测版本更新逻辑 =================
-  
+
   Future<void> _checkUpdate({bool isManual = true}) async {
     if (_isCheckingUpdate) return;
     if (isManual) setState(() => _isCheckingUpdate = true);
@@ -143,7 +141,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
       if (hasUpdate) {
         if (!isManual && _ignoredVersion == latestVersion) return;
-        
+
         if (mounted) {
           _showUpdateDialog(
             newVersion: latestVersion,
@@ -161,7 +159,7 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (e, stackTrace) {
       debugPrint('【更新检测失败】异常信息: $e');
       debugPrint('$stackTrace');
-      
+
       if (isManual && mounted) {
         if (e is DioException) {
           // 网络层错误
@@ -187,7 +185,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isNewVersionAvailable(String curVer, int curBuild, String srvVer, int srvBuild) {
     if (srvBuild > curBuild) return true;
     if (srvBuild < curBuild) return false;
-    
+
     final v1 = curVer.split('.').map(int.tryParse).whereType<int>().toList();
     final v2 = srvVer.split('.').map(int.tryParse).whereType<int>().toList();
     for (int i = 0; i < 3; i++) {
@@ -209,114 +207,35 @@ class _SettingsPageState extends State<SettingsPage> {
     showDialog(
       context: context,
       barrierDismissible: !forceUpdate,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Icon(Icons.system_update, color: Theme.of(ctx).colorScheme.primary),
-            const SizedBox(width: 8),
-            const Text('发现新版本'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('最新版本：V$newVersion', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            Text(log, style: const TextStyle(height: 1.5)),
-          ],
-        ),
-        actions: [
-          if (!forceUpdate)
-            TextButton(
-              onPressed: () async {
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setString(_prefKeyIgnoredVersion, newVersion);
-                _ignoredVersion = newVersion;
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('以后再说', style: TextStyle(color: Colors.grey)),
-            ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _executeUpdate(url, updateType);
-            },
-            style: FilledButton.styleFrom(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            ),
-            child: const Text('立即更新'),
-          ),
-        ],
+      builder: (ctx) => VersionUpdateDialog(
+        newVersion: newVersion,
+        currentVersion: _appVersion,
+        log: log,
+        url: url,
+        updateType: updateType,
+        forceUpdate: forceUpdate,
+        onConfirm: (type) => _executeUpdate(url, type, forceUpdate: forceUpdate),
+        onIgnore: () async {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_prefKeyIgnoredVersion, newVersion);
+          _ignoredVersion = newVersion; // 同步内存，避免重复弹
+        },
       ),
     );
   }
 
-  Future<void> _executeUpdate(String url, String type) async {
+  Future<void> _executeUpdate(String url, String type, {bool forceUpdate = false}) async {
     if (type == 'in_app') {
       if (_isDownloadingApp) return;
-      
-      // 1. 权限申请
-      if (Platform.isAndroid) {
-        var status = await Permission.requestInstallPackages.status;
-        if (status.isDenied) {
-          status = await Permission.requestInstallPackages.request();
-        }
-        if (status.isPermanentlyDenied) {
-          ToastHelper.error('请前往设置允许安装未知应用');
-          openAppSettings();
-          return;
-        }
-        if (!status.isGranted) {
-          ToastHelper.error('未获得安装权限，无法更新');
-          return;
-        }
-      }
-
       _isDownloadingApp = true;
-
-      // 2. 弹出下载进度
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => PopScope(
-          canPop: false,
-          child: AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            content: Row(
-              children: const [
-                CircularProgressIndicator(),
-                SizedBox(width: 20),
-                Expanded(child: Text('正在下载最新版本，请稍候...')),
-              ],
-            ),
-          ),
-        ),
-      );
-
       try {
-        Directory? dir = Platform.isAndroid ? await getExternalStorageDirectory() : await getTemporaryDirectory();
-        if (dir == null) throw Exception('无法获取存储路径');
-        
-        String ext = Platform.isAndroid ? '.apk' : (Platform.isWindows ? '.exe' : '.dmg');
-        final savePath = '${dir.path}/update_${DateTime.now().millisecondsSinceEpoch}$ext';
-
-        final dio = Dio();
-        await dio.download(url, savePath);
-
-        if (mounted) Navigator.of(context).pop(); // 关闭弹窗
+        await showInAppUpdateDialog(
+          context,
+          url: url,
+          allowCancel: !forceUpdate,
+        );
+      } finally {
         _isDownloadingApp = false;
-
-        // 3. 调起安装
-        final result = await OpenFile.open(savePath);
-        if (result.type != ResultType.done) {
-          ToastHelper.error('无法自动唤起安装程序，文件已保存至: $savePath');
-        }
-      } catch (e) {
-        if (mounted) Navigator.of(context).pop();
-        _isDownloadingApp = false;
-        ToastHelper.failure('下载失败: $e');
       }
     } else {
       final uri = Uri.tryParse(url);
@@ -379,7 +298,7 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             _buildProfileCard(context, user, settings, capacity),
             const SizedBox(height: 8),
-            
+
             _buildSection(
               title: '账户与安全',
               children: [
@@ -397,7 +316,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
-            
+
             _buildSection(
               title: '偏好',
               children: [
@@ -437,7 +356,7 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '关于',
               children: [
                 ListTile(
-                  leading: _isCheckingUpdate 
+                  leading: _isCheckingUpdate
                       ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
                       : Icon(Icons.system_update_outlined, color: theme.colorScheme.primary),
                   title: const Text('检测更新', style: TextStyle(fontWeight: FontWeight.w500)),
