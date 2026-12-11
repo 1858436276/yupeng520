@@ -1,15 +1,21 @@
 package com.limo.cloudreve4_flutter
 
 import android.app.Activity
-import android.content.Intent
 import android.content.ActivityNotFoundException
+import android.content.ContentUris
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Size
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -50,7 +56,11 @@ class MainActivity : AudioServiceActivity() {
             when (call.method) {
                 "pickFiles" -> {
                     if (pendingPickFilesResult != null) {
-                        result.error("PICKER_BUSY", "Another file picker request is still active.", null)
+                        result.error(
+                            "PICKER_BUSY",
+                            "Another file picker request is still active.",
+                            null
+                        )
                         return@setMethodCallHandler
                     }
 
@@ -62,7 +72,46 @@ class MainActivity : AudioServiceActivity() {
                         launchFilePicker(type, allowMultiple)
                     } catch (e: Exception) {
                         pendingPickFilesResult = null
-                        result.error("PICKER_FAILED", e.message ?: e.javaClass.simpleName, null)
+                        result.error(
+                            "PICKER_FAILED",
+                            e.message ?: e.javaClass.simpleName,
+                            null
+                        )
+                    }
+                }
+
+                "listMediaFiles" -> {
+                    val category = call.argument<String>("category") ?: "any"
+                    executor.execute {
+                        try {
+                            val items = listMediaFiles(category)
+                            mainHandler.post { result.success(items) }
+                        } catch (e: Exception) {
+                            mainHandler.post {
+                                result.error(
+                                    "LIST_MEDIA_FAILED",
+                                    e.message ?: e.javaClass.simpleName,
+                                    null
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "loadThumbnail" -> {
+                    val uriText = call.argument<String>("uri")
+                    val maxSize = call.argument<Number>("maxSize")?.toInt() ?: 200
+                    if (uriText.isNullOrBlank()) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    executor.execute {
+                        try {
+                            val bytes = loadThumbnail(uriText, maxSize)
+                            mainHandler.post { result.success(bytes) }
+                        } catch (_: Exception) {
+                            mainHandler.post { result.success(null) }
+                        }
                     }
                 }
 
@@ -72,7 +121,6 @@ class MainActivity : AudioServiceActivity() {
                         result.success(false)
                         return@setMethodCallHandler
                     }
-
                     result.success(persistReadPermission(uriText))
                 }
 
@@ -177,6 +225,7 @@ class MainActivity : AudioServiceActivity() {
                         )
                     }
                 }
+
                 "installApk" -> {
                     try {
                         val path = call.argument<String>("path")
@@ -201,6 +250,177 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // 自写文件选择器：MediaStore 查询
+    // -------------------------------------------------------------------------
+
+    private fun listMediaFiles(category: String): List<Map<String, Any?>> {
+        val items = ArrayList<Map<String, Any?>>()
+
+        val collection: Uri
+        val selection: String?
+        val selectionArgs: Array<String>?
+        val sortOrder: String
+
+        when (category) {
+            "image" -> {
+                collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                selection = null
+                selectionArgs = null
+                sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            }
+            "video" -> {
+                collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                selection = null
+                selectionArgs = null
+                sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            }
+            "audio" -> {
+                collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                selection = null
+                selectionArgs = null
+                sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            }
+            "apk" -> {
+                collection = MediaStore.Files.getContentUri("external")
+                selection =
+                    "(${MediaStore.MediaColumns.MIME_TYPE} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)"
+                selectionArgs = arrayOf(
+                    "application/vnd.android.package-archive",
+                    "%.apk"
+                )
+                sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            }
+            "other" -> {
+                collection = MediaStore.Files.getContentUri("external")
+                selection =
+                    "(${MediaStore.MediaColumns.SIZE} > 0 AND ${MediaStore.MediaColumns.DATA} IS NOT NULL)"
+                selectionArgs = null
+                sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            }
+            else -> return items
+        }
+
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.MIME_TYPE
+        )
+
+        try {
+            contentResolver.query(
+                collection,
+                projection,
+                selection,
+                selectionArgs,
+                sortOrder
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                val mimeIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+
+                while (cursor.moveToNext() && items.size < MAX_MEDIA_ITEMS) {
+                    val id = cursor.getLong(idIdx)
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    items.add(
+                        mapOf(
+                            "uri" to uri.toString(),
+                            "name" to (cursor.getString(nameIdx)
+                                ?: uri.lastPathSegment
+                                ?: "unknown"),
+                            "size" to cursor.getLong(sizeIdx),
+                            "mimeType" to cursor.getString(mimeIdx)
+                        )
+                    )
+                }
+            }
+        } catch (_: SecurityException) {
+            // 未授予读取权限
+        } catch (_: Exception) {
+            // 忽略其他异常
+        }
+
+        return items
+    }
+
+    // -------------------------------------------------------------------------
+    // 自写文件选择器：缩略图
+    // -------------------------------------------------------------------------
+
+    private fun loadThumbnail(uriText: String, maxSize: Int): ByteArray? {
+        val uri = Uri.parse(uriText)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val size = Size(maxSize, maxSize)
+                val bitmap = contentResolver.loadThumbnail(uri, size, null)
+                bitmapToJpegBytes(bitmap)
+            } else {
+                loadThumbnailLegacy(uri, maxSize)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadThumbnailLegacy(uri: Uri, maxSize: Int): ByteArray? {
+        val mime = contentResolver.getType(uri) ?: ""
+        return try {
+            val bitmap: Bitmap? = if (mime.startsWith("video/")) {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(this, uri)
+                    mmr.getFrameAtTime(
+                        0,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    )
+                } finally {
+                    try {
+                        mmr.release()
+                    } catch (_: Exception) {
+                    }
+                }
+            } else {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input)
+                }
+            }
+
+            bitmap?.let { bmp ->
+                val scaled = scaleDown(bmp, maxSize)
+                val bytes = bitmapToJpegBytes(scaled)
+                if (scaled !== bmp) scaled.recycle()
+                bmp.recycle()
+                bytes
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun bitmapToJpegBytes(bitmap: Bitmap): ByteArray {
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            bitmap.recycle()
+            out.toByteArray()
+        }
+    }
+
+    private fun scaleDown(bitmap: Bitmap, maxSize: Int): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= maxSize && h <= maxSize) return bitmap
+        val ratio = minOf(maxSize.toFloat() / w, maxSize.toFloat() / h)
+        val nw = (w * ratio).toInt().coerceAtLeast(1)
+        val nh = (h * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, nw, nh, true)
+    }
+
+    // -------------------------------------------------------------------------
+    // 应用更新
+    // -------------------------------------------------------------------------
+
     private fun canRequestPackageInstalls(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             packageManager.canRequestPackageInstalls()
@@ -219,6 +439,7 @@ class MainActivity : AudioServiceActivity() {
             startActivity(intent)
         }
     }
+
     private fun installApk(path: String) {
         val file = File(path)
         if (!file.exists()) {
@@ -243,6 +464,10 @@ class MainActivity : AudioServiceActivity() {
             throw IllegalStateException("No installer found to handle APK installation.", e)
         }
     }
+
+    // -------------------------------------------------------------------------
+    // 系统文件选择器
+    // -------------------------------------------------------------------------
 
     private fun launchFilePicker(type: String, allowMultiple: Boolean) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -285,7 +510,11 @@ class MainActivity : AudioServiceActivity() {
                 val items = collectPickedFiles(data)
                 result.success(items)
             } catch (e: Exception) {
-                result.error("PICKER_RESULT_FAILED", e.message ?: e.javaClass.simpleName, null)
+                result.error(
+                    "PICKER_RESULT_FAILED",
+                    e.message ?: e.javaClass.simpleName,
+                    null
+                )
             }
             return
         }
@@ -382,6 +611,10 @@ class MainActivity : AudioServiceActivity() {
             false
         }
     }
+
+    // -------------------------------------------------------------------------
+    // 分片读取 / 原生上传
+    // -------------------------------------------------------------------------
 
     private fun readChunk(uriText: String, offset: Long, length: Int): ByteArray {
         require(offset >= 0) { "offset must be >= 0" }
@@ -507,7 +740,9 @@ class MainActivity : AudioServiceActivity() {
         output.flush()
 
         if (sent != length) {
-            throw IllegalStateException("Unexpected EOF while uploading chunk: sent=$sent expected=$length")
+            throw IllegalStateException(
+                "Unexpected EOF while uploading chunk: sent=$sent expected=$length"
+            )
         }
 
         postUploadProgress(transferId, sent, length)
@@ -574,4 +809,8 @@ class MainActivity : AudioServiceActivity() {
         val body: String,
         val headers: Map<String, String>
     ) : Exception("HTTP $statusCode: $body")
+
+    private companion object {
+        const val MAX_MEDIA_ITEMS = 2000
+    }
 }
