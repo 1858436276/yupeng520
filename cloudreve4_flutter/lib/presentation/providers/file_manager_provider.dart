@@ -28,8 +28,7 @@ class FileManagerProvider extends ChangeNotifier {
   String _currentPath = '/';
   List<FileModel> _files = [];
   List<String> _selectedFiles = [];
-  FileViewType _viewType = FileViewType.list;
-  SortOption _sortOption = SortOption.default_;
+  FileViewType _viewType = FileViewType.grid;
   bool _isLoading = false;
   bool _isLoadingMore = false;
   bool _hasMore = true;
