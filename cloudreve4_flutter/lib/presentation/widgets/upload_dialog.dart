@@ -1,20 +1,21 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:provider/provider.dart';
-import '../providers/upload_manager_provider.dart';
+
+import '../../services/native_content_reader.dart';
 import '../providers/file_manager_provider.dart';
 import '../providers/navigation_provider.dart';
-import '../../services/native_content_reader.dart';
+import '../providers/upload_manager_provider.dart';
+import 'custom_file_picker.dart';
 import 'glassmorphism_container.dart';
 import 'toast_helper.dart';
 
-/// 显示上传对话框（毛玻璃风格）。
-///
-/// 文件管理页点击“上传”后，明确提供“上传文件 / 上传文件夹”两个入口。
-/// 桌面端支持文件夹上传；移动端保留文件选择入口并提示文件夹上传仅支持桌面端。
+enum _PickerSource { custom, system }
+
 void showUploadDialog(BuildContext context) {
   showGeneralDialog(
     context: context,
@@ -114,7 +115,6 @@ Future<void> pickAndUploadFiles(
   }
 }
 
-
 Future<void> pickAndUploadFolder(
   BuildContext context, {
   bool closeDialog = false,
@@ -171,6 +171,83 @@ Future<void> pickAndUploadFolder(
   }
 }
 
+Future<void> pickAndUploadByCustomPicker(
+  BuildContext context,
+  CustomPickerCategory category, {
+  bool closeDialog = true,
+}) async {
+  if (Platform.isIOS) {
+    await pickAndUploadFiles(
+      context,
+      _fileTypeFor(category),
+      closeDialog: closeDialog,
+    );
+    return;
+  }
+
+  try {
+    final picked = await showCustomFilePicker(context, category);
+    if (picked == null || picked.isEmpty) return;
+
+    if (closeDialog && context.mounted) {
+      Navigator.of(context).pop();
+    }
+
+    if (!context.mounted) return;
+
+    final uploadManager = Provider.of<UploadManagerProvider>(
+      context,
+      listen: false,
+    );
+    final fileManager = Provider.of<FileManagerProvider>(
+      context,
+      listen: false,
+    );
+
+    uploadManager.markShouldShowDialog();
+
+    if (Platform.isAndroid) {
+      await uploadManager.startUploadNativeFiles(
+        picked,
+        fileManager.currentPath,
+      );
+    } else {
+      final platformFiles = picked
+          .map((e) => PlatformFile(
+                name: e.name,
+                size: e.size,
+                path: e.uri,
+              ))
+          .toList(growable: false);
+      await uploadManager.startUploadPlatformFiles(
+        platformFiles,
+        fileManager.currentPath,
+      );
+    }
+
+    if (context.mounted) {
+      ToastHelper.info('上传已开始，查看任务页');
+    }
+  } catch (e) {
+    if (!context.mounted) return;
+    ToastHelper.failure('选择文件失败: $e');
+  }
+}
+
+FileType _fileTypeFor(CustomPickerCategory category) {
+  switch (category) {
+    case CustomPickerCategory.image:
+      return FileType.image;
+    case CustomPickerCategory.video:
+      return FileType.video;
+    case CustomPickerCategory.audio:
+      return FileType.audio;
+    case CustomPickerCategory.apk:
+    case CustomPickerCategory.other:
+      return FileType.any;
+  }
+}
+
 String _nativePickerType(FileType type) {
   switch (type) {
     case FileType.image:
@@ -184,13 +261,20 @@ String _nativePickerType(FileType type) {
   }
 }
 
-class _UploadDialogContent extends StatelessWidget {
+class _UploadDialogContent extends StatefulWidget {
   const _UploadDialogContent();
+
+  @override
+  State<_UploadDialogContent> createState() => _UploadDialogContentState();
+}
+
+class _UploadDialogContentState extends State<_UploadDialogContent> {
+  _PickerSource _source = _PickerSource.custom;
 
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
-    final dialogWidth = screenWidth >= 600 ? 420.0 : screenWidth - 48.0;
+    final dialogWidth = screenWidth >= 600 ? 440.0 : screenWidth - 40.0;
 
     return Center(
       child: SizedBox(
@@ -209,7 +293,14 @@ class _UploadDialogContent extends StatelessWidget {
                   _buildHeader(context),
                   const Divider(height: 1),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                    child: _buildSourceSwitch(context),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 14,
+                    ),
                     child: _buildFileSelectionButtons(context),
                   ),
                   const Divider(height: 1),
@@ -249,9 +340,94 @@ class _UploadDialogContent extends StatelessWidget {
     );
   }
 
+  Widget _buildSourceSwitch(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        children: [
+          _sourceTab(
+            context,
+            icon: LucideIcons.layoutGrid,
+            label: '自建选择器',
+            value: _PickerSource.custom,
+          ),
+          _sourceTab(
+            context,
+            icon: LucideIcons.smartphone,
+            label: '系统选择器',
+            value: _PickerSource.system,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sourceTab(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required _PickerSource value,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final active = _source == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _source = value),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          decoration: BoxDecoration(
+            color: active ? colorScheme.surface : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: active
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: active
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFileSelectionButtons(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDesktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    final isDesktop =
+        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -261,23 +437,32 @@ class _UploadDialogContent extends StatelessWidget {
           context,
           icon: LucideIcons.file,
           label: '上传文件',
-          description: '选择一个或多个文件上传到当前目录',
+          description: _source == _PickerSource.custom
+              ? '自建选择器列出常见目录下的所有文件'
+              : '调用系统文件选择器（不限类型）',
           color: colorScheme.primary,
-          onTap: () => _pickFiles(context, FileType.any),
+          onTap: () => _dispatch(CustomPickerCategory.other, FileType.any),
         ),
         const SizedBox(height: 12),
         _buildUploadOption(
           context,
           icon: LucideIcons.folderOpen,
           label: '上传文件夹',
-          description: isDesktop ? '选择整个文件夹，保留目录层级上传' : '文件夹上传仅支持 Windows / macOS / Linux',
+          description: isDesktop
+              ? '保留目录层级上传（系统选择器）'
+              : '文件夹上传仅支持 Windows / macOS / Linux',
           color: Colors.teal.shade400,
-          onTap: () => _pickFolder(context),
+          onTap: () => pickAndUploadFolder(context, closeDialog: true),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         Row(
           children: [
-            Expanded(child: Divider(color: Theme.of(context).dividerColor.withValues(alpha: 0.55))),
+            Expanded(
+              child: Divider(
+                color:
+                    Theme.of(context).dividerColor.withValues(alpha: 0.55),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Text(
@@ -289,29 +474,60 @@ class _UploadDialogContent extends StatelessWidget {
                 ),
               ),
             ),
-            Expanded(child: Divider(color: Theme.of(context).dividerColor.withValues(alpha: 0.55))),
+            Expanded(
+              child: Divider(
+                color:
+                    Theme.of(context).dividerColor.withValues(alpha: 0.55),
+              ),
+            ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _buildUploadOption(
           context,
           icon: LucideIcons.image,
           label: '上传图片',
           description: 'JPG, PNG, GIF, WebP 等',
           color: Colors.purple.shade400,
-          onTap: () => _pickFiles(context, FileType.image),
+          onTap: () => _dispatch(CustomPickerCategory.image, FileType.image),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _buildUploadOption(
           context,
           icon: LucideIcons.video,
           label: '上传视频',
           description: 'MP4, AVI, MKV 等',
           color: Colors.orange.shade400,
-          onTap: () => _pickFiles(context, FileType.video),
+          onTap: () => _dispatch(CustomPickerCategory.video, FileType.video),
+        ),
+        const SizedBox(height: 10),
+        _buildUploadOption(
+          context,
+          icon: LucideIcons.music,
+          label: '上传音频',
+          description: 'MP3, FLAC, WAV, AAC 等',
+          color: Colors.cyan.shade400,
+          onTap: () => _dispatch(CustomPickerCategory.audio, FileType.audio),
+        ),
+        const SizedBox(height: 10),
+        _buildUploadOption(
+          context,
+          icon: LucideIcons.package,
+          label: '上传安装包',
+          description: 'APK 等安装包文件',
+          color: Colors.green.shade400,
+          onTap: () => _dispatch(CustomPickerCategory.apk, FileType.any),
         ),
       ],
     );
+  }
+
+  void _dispatch(CustomPickerCategory category, FileType type) {
+    if (_source == _PickerSource.system) {
+      pickAndUploadFiles(context, type, closeDialog: true);
+    } else {
+      pickAndUploadByCustomPicker(context, category, closeDialog: true);
+    }
   }
 
   Widget _buildUploadOption(
@@ -327,7 +543,7 @@ class _UploadDialogContent extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         decoration: BoxDecoration(
           border: Border.all(
             color: isDark
@@ -362,12 +578,19 @@ class _UploadDialogContent extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     description,
-                    style: TextStyle(fontSize: 12, color: Theme.of(context).hintColor),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).hintColor,
+                    ),
                   ),
                 ],
               ),
             ),
-            Icon(LucideIcons.chevronRight, size: 18, color: Theme.of(context).hintColor),
+            Icon(
+              LucideIcons.chevronRight,
+              size: 18,
+              color: Theme.of(context).hintColor,
+            ),
           ],
         ),
       ),
@@ -400,13 +623,4 @@ class _UploadDialogContent extends StatelessWidget {
       ),
     );
   }
-
-  Future<void> _pickFiles(BuildContext context, FileType type) async {
-    await pickAndUploadFiles(context, type, closeDialog: true);
-  }
-
-  Future<void> _pickFolder(BuildContext context) async {
-    await pickAndUploadFolder(context, closeDialog: true);
-  }
-
 }
