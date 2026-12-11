@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -58,7 +61,7 @@ const List<_SdkItem> _sdkList = <_SdkItem>[
   ),
   _SdkItem(
     'http',
-    '访问您的云盘服务端接口',
+    '访问您的云盘服务端接口，以及加载赞助信息',
     'https://pub.dev/packages/http',
   ),
   _SdkItem(
@@ -80,6 +83,69 @@ const List<_SdkItem> _sdkList = <_SdkItem>[
   // 必须在此补充名称、采集信息类型、用途与隐私政策链接，
   // 否则应用商店审核与合规抽检会判定为信息不完整。
 ];
+
+// ============================================================
+// 赞助配置（TODO 上线前替换为真实地址）
+// ============================================================
+class _SponsorConfig {
+  /// 支付宝收款二维码图片地址
+  static const String alipayQrUrl =
+      'http://ntnt1.yupeng521.top/733/1.png';
+
+  /// 微信收款二维码图片地址
+  static const String wechatQrUrl =
+      'http://ntnt1.yupeng521.top/733/2.png';
+
+  /// 已赞助名单 JSON 地址
+  /// 返回格式：{"sponsors": ["昵称1", "昵称2", ...]}
+  static const String sponsorsUrl =
+      'http://ntnt1.yupeng521.top/733/1.json';
+
+  /// 站点源，用于构造 Referer
+  static const String siteOrigin = 'https://ntnt1.yupeng521.top';
+}
+
+// ============================================================
+// 模拟浏览器请求头（降低被 WAF / CDN 拦截的概率）
+// ============================================================
+class _BrowserHeaders {
+  static const String _ua =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) '
+      'AppleWebKit/537.36 (KHTML, like Gecko) '
+      'Chrome/131.0.0.0 Mobile Safari/537.36';
+
+  /// 获取 JSON 数据时使用
+  static Map<String, String> get json => <String, String>{
+        'User-Agent': _ua,
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        'Referer': '${_SponsorConfig.siteOrigin}/',
+        'X-Requested-With': 'XMLHttpRequest',
+        'sec-ch-ua':
+            '"Chromium";v="131", "Not_A Brand";v="24", "Google Chrome";v="131"',
+        'sec-ch-ua-mobile': '?1',
+        'sec-ch-ua-platform': '"Android"',
+        'Sec-Fetch-Dest': 'empty',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Site': 'same-origin',
+      };
+
+  /// 加载二维码图片时使用
+  static Map<String, String> get image => <String, String>{
+        'User-Agent': _ua,
+        'Accept':
+            'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        'Referer': '${_SponsorConfig.siteOrigin}/',
+        'sec-ch-ua':
+            '"Chromium";v="131", "Not_A Brand";v="24", "Google Chrome";v="131"',
+        'sec-ch-ua-mobile': '?1',
+        'sec-ch-ua-platform': '"Android"',
+        'Sec-Fetch-Dest': 'image',
+        'Sec-Fetch-Mode': 'no-cors',
+        'Sec-Fetch-Site': 'same-origin',
+      };
+}
 
 // ============================================================
 // 用户协议
@@ -307,10 +373,16 @@ class _AboutPageState extends State<AboutPage> {
   int _currentBuild = 0;
   bool _metaLoaded = false;
 
+  // 赞助名单状态
+  List<String> _sponsors = const <String>[];
+  bool _sponsorsLoading = true;
+  bool _sponsorsError = false;
+
   @override
   void initState() {
     super.initState();
     _initMeta();
+    _loadSponsors();
   }
 
   // ---------------- 版本信息 ----------------
@@ -336,6 +408,44 @@ class _AboutPageState extends State<AboutPage> {
     if (!_metaLoaded) return '加载中…';
     if (_currentBuild > 0) return 'V$_appVersion ($_currentBuild)';
     return 'V$_appVersion';
+  }
+
+  // ---------------- 赞助名单 ----------------
+  Future<void> _loadSponsors() async {
+    setState(() {
+      _sponsorsLoading = true;
+      _sponsorsError = false;
+    });
+    try {
+      final resp = await http
+          .get(
+            Uri.parse(_SponsorConfig.sponsorsUrl),
+            headers: _BrowserHeaders.json,
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) {
+        throw Exception('HTTP ${resp.statusCode}');
+      }
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      final list = <String>[];
+      if (data is Map && data['sponsors'] is List) {
+        for (final e in data['sponsors'] as List) {
+          final name = e?.toString().trim() ?? '';
+          if (name.isNotEmpty) list.add(name);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _sponsors = list;
+        _sponsorsLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _sponsorsError = true;
+        _sponsorsLoading = false;
+      });
+    }
   }
 
   // ---------------- 通用工具 ----------------
@@ -368,7 +478,7 @@ class _AboutPageState extends State<AboutPage> {
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
         return SafeArea(
-          top: false, // 只处理底部安全区，避免被系统导航栏遮挡
+          top: false,
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
@@ -381,7 +491,8 @@ class _AboutPageState extends State<AboutPage> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                   child: Row(
                     children: [
-                      Icon(LucideIcons.package, size: 18, color: scheme.primary),
+                      Icon(LucideIcons.package,
+                          size: 18, color: scheme.primary),
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
@@ -469,17 +580,15 @@ class _AboutPageState extends State<AboutPage> {
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
         return SafeArea(
-          top: false, // 只处理底部安全区，避免被系统导航栏遮挡
+          top: false,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              // 弹窗最高占屏幕 75%，露出约 1/4 的底层页面
               maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 标题 + 更新日期
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
                   child: Row(
@@ -506,7 +615,6 @@ class _AboutPageState extends State<AboutPage> {
                     ],
                   ),
                 ),
-                // 正文滚动区
                 Flexible(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
@@ -519,6 +627,55 @@ class _AboutPageState extends State<AboutPage> {
                       ),
                     ),
                   ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // 二维码放大弹窗
+  void _showSponsorQrDialog(String title, String url) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return Dialog(
+          backgroundColor: scheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '感谢你为开发者提供动力 ❤️',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: _buildQrImage(url, size: 260),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('关闭'),
                 ),
               ],
             ),
@@ -584,7 +741,8 @@ class _AboutPageState extends State<AboutPage> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                color:
+                    colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -682,7 +840,8 @@ class _AboutPageState extends State<AboutPage> {
                       _Links.email,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    trailing:
+                        Icon(Icons.copy, size: 18, color: theme.hintColor),
                     onTap: () => _copyToClipboard(_Links.email, '邮箱'),
                   ),
                 ],
@@ -707,7 +866,8 @@ class _AboutPageState extends State<AboutPage> {
                       _Compliance.appRecord,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    trailing:
+                        Icon(Icons.copy, size: 18, color: theme.hintColor),
                     onTap: () =>
                         _copyToClipboard(_Compliance.appRecord, '应用备案号'),
                   ),
@@ -725,8 +885,10 @@ class _AboutPageState extends State<AboutPage> {
                       _Compliance.icp,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
-                    onTap: () => _copyToClipboard(_Compliance.icp, 'ICP 备案号'),
+                    trailing:
+                        Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    onTap: () =>
+                        _copyToClipboard(_Compliance.icp, 'ICP 备案号'),
                   ),
                   Divider(
                     height: 1,
@@ -734,15 +896,16 @@ class _AboutPageState extends State<AboutPage> {
                     color: colorScheme.outlineVariant.withValues(alpha: 0.3),
                   ),
                   ListTile(
-                    leading:
-                        Icon(LucideIcons.copyright, color: colorScheme.primary),
+                    leading: Icon(LucideIcons.copyright,
+                        color: colorScheme.primary),
                     title: const Text('软件著作权',
                         style: TextStyle(fontWeight: FontWeight.w500)),
                     subtitle: Text(
                       _Compliance.copyrightNo,
                       style: TextStyle(color: theme.hintColor),
                     ),
-                    trailing: Icon(Icons.copy, size: 18, color: theme.hintColor),
+                    trailing:
+                        Icon(Icons.copy, size: 18, color: theme.hintColor),
                     onTap: () =>
                         _copyToClipboard(_Compliance.copyrightNo, '软件著作权'),
                   ),
@@ -839,9 +1002,104 @@ class _AboutPageState extends State<AboutPage> {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+
+            // 6. 赞助支持
+            Card(
+              elevation: 0,
+              margin: EdgeInsets.zero,
+              color: colorScheme.surface,
+              shape: cardShape,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(LucideIcons.heart,
+                            size: 18, color: colorScheme.primary),
+                        const SizedBox(width: 8),
+                        Text(
+                          '支持开发者',
+                          style: theme.textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '小白云盘完全开源、免费使用，不设任何付费墙。'
+                      '如果这个项目对你的学习或工作有所帮助，'
+                      '欢迎通过支付宝或微信扫码赞助，支持开发者持续维护与更新。',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.hintColor,
+                        height: 1.6,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // 支付宝 + 微信 双二维码
+                    LayoutBuilder(
+                      builder: (ctx, constraints) {
+                        final itemWidth = (constraints.maxWidth - 16) / 2;
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: itemWidth,
+                              child: _buildQrColumn(
+                                theme,
+                                label: '支付宝',
+                                url: _SponsorConfig.alipayQrUrl,
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            SizedBox(
+                              width: itemWidth,
+                              child: _buildQrColumn(
+                                theme,
+                                label: '微信',
+                                url: _SponsorConfig.wechatQrUrl,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Text(
+                        '点击二维码可放大',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.hintColor.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // 赞助名单
+                    Row(
+                      children: [
+                        Icon(LucideIcons.users,
+                            size: 16, color: colorScheme.primary),
+                        const SizedBox(width: 6),
+                        Text(
+                          '赞助名单',
+                          style: theme.textTheme.labelLarge
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _buildSponsorList(theme),
+                  ],
+                ),
+              ),
+            ),
             const SizedBox(height: 48),
 
-            // 6. 底部版权与致谢
+            // 7. 底部版权与致谢
             Text(
               'Copyright © ${DateTime.now().year} 小白云盘\n'
               '匠心打磨 · 安全存储\n'
@@ -883,6 +1141,146 @@ class _AboutPageState extends State<AboutPage> {
           ),
         ],
       ),
+    );
+  }
+
+  // 二维码图片（带加载/失败兜底 + 浏览器请求头）
+  Widget _buildQrImage(String url, {double? size}) {
+    final scheme = Theme.of(context).colorScheme;
+    final Widget image = Image.network(
+      url,
+      headers: _BrowserHeaders.image,
+      fit: BoxFit.cover,
+      loadingBuilder: (c, child, progress) {
+        if (progress == null) return child;
+        final total = progress.expectedTotalBytes;
+        return Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            value: total != null
+                ? progress.cumulativeBytesLoaded / total
+                : null,
+          ),
+        );
+      },
+      errorBuilder: (c, e, s) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(LucideIcons.image,
+                size: 28, color: scheme.onSurfaceVariant),
+            const SizedBox(height: 6),
+            Text(
+              '二维码加载失败',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (size == null) return image;
+    return SizedBox(width: size, height: size, child: image);
+  }
+
+  // 单个二维码 + 标签
+  Widget _buildQrColumn(
+    ThemeData theme, {
+    required String label,
+    required String url,
+  }) {
+    final scheme = theme.colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: () => _showSponsorQrDialog('$label 赞助', url),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: _buildQrImage(url),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: scheme.onSurface,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  // 赞助名单区域
+  Widget _buildSponsorList(ThemeData theme) {
+    final scheme = theme.colorScheme;
+
+    if (_sponsorsLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    if (_sponsorsError) {
+      return InkWell(
+        onTap: _loadSponsors,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Icon(LucideIcons.refreshCw, size: 14, color: scheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                '名单加载失败，点击重试',
+                style: TextStyle(fontSize: 12, color: scheme.primary),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_sponsors.isEmpty) {
+      return Text(
+        '暂无赞助记录，期待你的支持',
+        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+      );
+    }
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: _sponsors
+          .map(
+            (name) => Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                name,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          )
+          .toList(),
     );
   }
 }
