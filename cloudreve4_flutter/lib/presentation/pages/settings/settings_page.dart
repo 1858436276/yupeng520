@@ -36,7 +36,7 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver {
   String _appVersion = '';
   int _currentBuild = 0;
   bool _isCheckingUpdate = false;
@@ -52,11 +52,27 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAppVersion();
     _loadIgnoredVersion();
+    // 每次进入都刷新用户信息（含会员组）+ 设置信息
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<UserSettingProvider>().loadAll();
+      if (mounted) _refreshAll();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// 外部支付 / 浏览器回 App 时，重新拉取最新用户与设置信息
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _refreshAll();
+    }
   }
 
   Future<void> _loadAppVersion() async {
@@ -80,9 +96,20 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _refresh() async {
-    await context.read<UserSettingProvider>().loadAll();
+  /// 统一刷新入口：用户信息（含 group）+ 设置信息
+  Future<void> _refreshAll() async {
+    if (!mounted) return;
+    try {
+      await Future.wait([
+        context.read<UserSettingProvider>().loadAll(),
+        context.read<AuthProvider>().refreshUser(),
+      ]);
+    } catch (e) {
+      debugPrint('刷新设置页数据失败: $e');
+    }
   }
+
+  Future<void> _refresh() => _refreshAll();
 
   // ================= 检测版本更新逻辑 =================
 
@@ -95,24 +122,22 @@ class _SettingsPageState extends State<SettingsPage> {
         _apiUrl,
         queryParameters: {'platform': defaultTargetPlatform.name.toLowerCase()},
         options: Options(
-          connectTimeout: const Duration(seconds: 10), // 增加超时时间
+          connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 10),
           responseType: ResponseType.json,
           headers: {
-            // 伪装成浏览器，防止被服务器防火墙（如 Cloudflare）拦截
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'application/json, text/plain, */*',
           },
         ),
       );
 
-      // 打印原始响应，方便排查
       debugPrint('【更新检测】原始返回: ${response.data}');
 
       dynamic rawData = response.data;
       Map<String, dynamic> jsonMap;
 
-      // 兼容处理：如果返回的是字符串，手动解析
       if (rawData is String) {
         jsonMap = jsonDecode(rawData) as Map<String, dynamic>;
       } else if (rawData is Map<String, dynamic>) {
@@ -121,7 +146,6 @@ class _SettingsPageState extends State<SettingsPage> {
         throw Exception('未知的响应格式: ${rawData.runtimeType}');
       }
 
-      // 判断业务状态码
       if (jsonMap['code'] != 0) {
         throw Exception('服务端返回异常: ${jsonMap['message'] ?? 'code != 0'}');
       }
@@ -129,15 +153,16 @@ class _SettingsPageState extends State<SettingsPage> {
       final Map<String, dynamic> data = jsonMap['data'];
       if (data == null) throw Exception('响应中缺少 data 字段');
 
-      // 类型安全提取
       final String latestVersion = data['version']?.toString() ?? _appVersion;
-      final int latestBuild = int.tryParse(data['build_number']?.toString() ?? '') ?? _currentBuild;
+      final int latestBuild =
+          int.tryParse(data['build_number']?.toString() ?? '') ?? _currentBuild;
       final bool forceUpdate = data['force_update'] == true;
       final String updateType = data['update_type']?.toString() ?? 'external';
       final String downloadUrl = data['download_url']?.toString() ?? '';
       final String updateLog = data['changelog']?.toString() ?? '暂无更新说明';
 
-      final hasUpdate = _isNewVersionAvailable(_appVersion, _currentBuild, latestVersion, latestBuild);
+      final hasUpdate = _isNewVersionAvailable(
+          _appVersion, _currentBuild, latestVersion, latestBuild);
 
       if (hasUpdate) {
         if (!isManual && _ignoredVersion == latestVersion) return;
@@ -162,9 +187,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
       if (isManual && mounted) {
         if (e is DioException) {
-          // 网络层错误
           String errorMsg = '网络错误';
-          if (e.type == DioExceptionType.connectionTimeout || e.type == DioExceptionType.receiveTimeout) {
+          if (e.type == DioExceptionType.connectionTimeout ||
+              e.type == DioExceptionType.receiveTimeout) {
             errorMsg = '网络超时，请检查网络连接';
           } else if (e.type == DioExceptionType.badResponse) {
             errorMsg = '服务器拒绝访问 (${e.response?.statusCode})';
@@ -173,7 +198,6 @@ class _SettingsPageState extends State<SettingsPage> {
           }
           ToastHelper.failure(errorMsg);
         } else {
-          // 解析或代码错误
           ToastHelper.failure('检测失败: $e');
         }
       }
@@ -182,7 +206,8 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  bool _isNewVersionAvailable(String curVer, int curBuild, String srvVer, int srvBuild) {
+  bool _isNewVersionAvailable(
+      String curVer, int curBuild, String srvVer, int srvBuild) {
     if (srvBuild > curBuild) return true;
     if (srvBuild < curBuild) return false;
 
@@ -214,17 +239,19 @@ class _SettingsPageState extends State<SettingsPage> {
         url: url,
         updateType: updateType,
         forceUpdate: forceUpdate,
-        onConfirm: (type) => _executeUpdate(url, type, forceUpdate: forceUpdate),
+        onConfirm: (type) =>
+            _executeUpdate(url, type, forceUpdate: forceUpdate),
         onIgnore: () async {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(_prefKeyIgnoredVersion, newVersion);
-          _ignoredVersion = newVersion; // 同步内存，避免重复弹
+          _ignoredVersion = newVersion;
         },
       ),
     );
   }
 
-  Future<void> _executeUpdate(String url, String type, {bool forceUpdate = false}) async {
+  Future<void> _executeUpdate(String url, String type,
+      {bool forceUpdate = false}) async {
     if (type == 'in_app') {
       if (_isDownloadingApp) return;
       _isDownloadingApp = true;
@@ -312,7 +339,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.security_outlined,
                   title: '安全设置',
                   subtitle: _securitySubtitle(settings),
-                  onTap: () => _navigateTo(context, const SecuritySettingsPage()),
+                  onTap: () =>
+                      _navigateTo(context, const SecuritySettingsPage()),
                 ),
               ],
             ),
@@ -324,20 +352,23 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.sync_outlined,
                   title: '文件同步',
                   subtitle: '本地与云端文件自动同步',
-                  onTap: () => Navigator.of(context).pushNamed(RouteNames.syncSettings),
+                  onTap: () =>
+                      Navigator.of(context).pushNamed(RouteNames.syncSettings),
                 ),
                 _SettingsTile(
                   icon: Icons.apps_outlined,
                   title: '快捷入口',
                   subtitle: '自定义概览页快捷目录',
-                  onTap: () => _navigateTo(context, const QuickAccessSettingsPage()),
+                  onTap: () =>
+                      _navigateTo(context, const QuickAccessSettingsPage()),
                 ),
                 if (mkw_update.mkwShowUpdateEntry)
                   _SettingsTile(
                     icon: Icons.folder_outlined,
                     title: '文件偏好',
                     subtitle: '版本保留、视图同步、分享可见性',
-                    onTap: () => _navigateTo(context, const FilePreferencesPage()),
+                    onTap: () =>
+                        _navigateTo(context, const FilePreferencesPage()),
                   ),
                 if (mkw_update.mkwShowUpdateEntry)
                   _SettingsTile(
@@ -357,17 +388,27 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 ListTile(
                   leading: _isCheckingUpdate
-                      ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                      : Icon(Icons.system_update_outlined, color: theme.colorScheme.primary),
-                  title: const Text('检测更新', style: TextStyle(fontWeight: FontWeight.w500)),
-                  subtitle: Text('当前版本 V$_appVersion${_currentBuild > 0 ? " ($_currentBuild)" : ""}'),
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(Icons.system_update_outlined,
+                          color: theme.colorScheme.primary),
+                  title: const Text('检测更新',
+                      style: TextStyle(fontWeight: FontWeight.w500)),
+                  subtitle: Text(
+                      '当前版本 V$_appVersion${_currentBuild > 0 ? " ($_currentBuild)" : ""}'),
                   trailing: const Icon(Icons.chevron_right, color: Colors.grey),
-                  onTap: _isCheckingUpdate ? null : () => _checkUpdate(isManual: true),
+                  onTap:
+                      _isCheckingUpdate ? null : () => _checkUpdate(isManual: true),
                 ),
                 const Divider(height: 1, indent: 56),
                 ListTile(
-                  leading: Icon(Icons.info_outline, color: theme.colorScheme.primary),
-                  title: const Text('关于小白云盘', style: TextStyle(fontWeight: FontWeight.w500)),
+                  leading: Icon(Icons.info_outline,
+                      color: theme.colorScheme.primary),
+                  title: const Text('关于小白云盘',
+                      style: TextStyle(fontWeight: FontWeight.w500)),
                   subtitle: const Text('开发者、开源协议与合规信息'),
                   trailing: const Icon(Icons.chevron_right, color: Colors.grey),
                   onTap: () => _navigateTo(context, const AboutPage()),
@@ -380,7 +421,8 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  List<Widget> _buildProSections(BuildContext context, UserSettingModel settings) {
+  List<Widget> _buildProSections(
+      BuildContext context, UserSettingModel settings) {
     final sections = <Widget>[];
     final hasStoragePacks = settings.storagePacks.isNotEmpty;
     final hasMembership = settings.groupExpires != null;
@@ -395,19 +437,23 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: Text('到期: ${_formatDate(settings.groupExpires!)}'),
           trailing: TextButton(
             onPressed: () => _cancelMembership(context),
-            child: Text('取消会员', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            child: Text('取消会员',
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         ));
       }
 
       if (hasStoragePacks) {
-        final totalSize = settings.storagePacks.fold<int>(0, (sum, p) => sum + p.size);
+        final totalSize =
+            settings.storagePacks.fold<int>(0, (sum, p) => sum + p.size);
         children.add(ListTile(
           leading: const Icon(Icons.inventory_2_outlined),
           title: const Text('存储包'),
-          subtitle: Text('${_formatBytes(totalSize)} · ${settings.storagePacks.length} 个'),
+          subtitle:
+              Text('${_formatBytes(totalSize)} · ${settings.storagePacks.length} 个'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => _navigateTo(context, StoragePacksPage(packs: settings.storagePacks)),
+          onTap: () => _navigateTo(
+              context, StoragePacksPage(packs: settings.storagePacks)),
         ));
       }
 
@@ -416,7 +462,8 @@ class _SettingsPageState extends State<SettingsPage> {
         title: const Text('积分'),
         subtitle: Text('${settings.credit} 积分'),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => _navigateTo(context, CreditHistoryPage(currentCredit: settings.credit)),
+        onTap: () => _navigateTo(
+            context, CreditHistoryPage(currentCredit: settings.credit)),
       ));
 
       sections.add(_buildSection(title: 'Pro 功能', children: children));
@@ -425,7 +472,8 @@ class _SettingsPageState extends State<SettingsPage> {
     return sections;
   }
 
-  Widget _buildProfileCard(BuildContext context, UserModel? user, UserSettingModel? settings, UserCapacityModel? capacity) {
+  Widget _buildProfileCard(BuildContext context, UserModel? user,
+      UserSettingModel? settings, UserCapacityModel? capacity) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -435,7 +483,8 @@ class _SettingsPageState extends State<SettingsPage> {
       color: colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+        side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
       ),
       child: InkWell(
         onTap: () => _navigateTo(context, const ProfileEditPage()),
@@ -454,19 +503,23 @@ class _SettingsPageState extends State<SettingsPage> {
                       children: [
                         Text(
                           user?.nickname ?? '未登录',
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                          style: theme.textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           user?.email ?? '',
-                          style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant),
                         ),
                         if (user?.group != null) ...[
                           const SizedBox(height: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: colorScheme.primaryContainer.withValues(alpha: 0.6),
+                              color: colorScheme.primaryContainer
+                                  .withValues(alpha: 0.6),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
@@ -504,7 +557,8 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildStorageBar(BuildContext context, UserCapacityModel capacity) {
+  Widget _buildStorageBar(
+      BuildContext context, UserCapacityModel capacity) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final usedText = _formatBytes(capacity.used);
@@ -517,10 +571,12 @@ class _SettingsPageState extends State<SettingsPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('存储空间', style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
-            Text('$usedText / $totalText', style: theme.textTheme.bodySmall?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            )),
+            Text('存储空间',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(fontWeight: FontWeight.w500)),
+            Text('$usedText / $totalText',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: colorScheme.onSurfaceVariant)),
           ],
         ),
         const SizedBox(height: 8),
@@ -561,7 +617,8 @@ class _SettingsPageState extends State<SettingsPage> {
             color: theme.colorScheme.surface,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+              side: BorderSide(
+                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
             ),
             child: Column(children: children),
           ),
@@ -587,13 +644,16 @@ class _SettingsPageState extends State<SettingsPage> {
         title: const Text('取消会员'),
         content: const Text('确定要取消当前会员吗？取消后将失去会员权益。'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消')),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
               backgroundColor: theme.colorScheme.error,
               foregroundColor: theme.colorScheme.onError,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape:
+                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             ),
             child: const Text('确认取消'),
           ),
@@ -604,7 +664,9 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await UserSettingService.instance.updateUserSetting(groupExpires: true);
       if (!context.mounted) return;
+      // 同时刷新设置与用户信息（会员组在 user.group 上）
       await context.read<UserSettingProvider>().loadSettings();
+      await context.read<AuthProvider>().refreshUser();
       if (mounted) ToastHelper.success('会员已取消');
     } catch (e) {
       if (mounted) ToastHelper.failure('取消会员失败: $e');
@@ -613,16 +675,17 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _navigateTo(BuildContext context, Widget page) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
-    if (!context.mounted) return;
-    if (mounted) {
-      context.read<UserSettingProvider>().loadAll();
-    }
+    if (!mounted) return;
+    // 从子页返回后刷新用户（含会员组）与设置
+    await _refreshAll();
   }
 
   String _formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
 
@@ -650,7 +713,8 @@ class _SettingsTile extends StatelessWidget {
     return ListTile(
       leading: Icon(icon, color: theme.colorScheme.onSurfaceVariant),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
-      subtitle: Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor)),
+      subtitle: Text(subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor)),
       trailing: const Icon(Icons.chevron_right, color: Colors.grey),
       onTap: onTap,
     );
