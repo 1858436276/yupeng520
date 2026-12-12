@@ -56,43 +56,31 @@ class MainActivity : AudioServiceActivity() {
             when (call.method) {
                 "pickFiles" -> {
                     if (pendingPickFilesResult != null) {
-                        result.error(
-                            "PICKER_BUSY",
-                            "Another file picker request is still active.",
-                            null
-                        )
+                        result.error("PICKER_BUSY", "Another file picker request is still active.", null)
                         return@setMethodCallHandler
                     }
-
                     val type = call.argument<String>("type") ?: "any"
                     val allowMultiple = call.argument<Boolean>("allowMultiple") ?: true
                     pendingPickFilesResult = result
-
                     try {
                         launchFilePicker(type, allowMultiple)
                     } catch (e: Exception) {
                         pendingPickFilesResult = null
-                        result.error(
-                            "PICKER_FAILED",
-                            e.message ?: e.javaClass.simpleName,
-                            null
-                        )
+                        result.error("PICKER_FAILED", e.message ?: e.javaClass.simpleName, null)
                     }
                 }
 
                 "listMediaFiles" -> {
                     val category = call.argument<String>("category") ?: "any"
+                    // 新增：接收目录过滤参数
+                    val folderPath = call.argument<String>("folderPath")
                     executor.execute {
                         try {
-                            val items = listMediaFiles(category)
+                            val items = listMediaFiles(category, folderPath)
                             mainHandler.post { result.success(items) }
                         } catch (e: Exception) {
                             mainHandler.post {
-                                result.error(
-                                    "LIST_MEDIA_FAILED",
-                                    e.message ?: e.javaClass.simpleName,
-                                    null
-                                )
+                                result.error("LIST_MEDIA_FAILED", e.message ?: e.javaClass.simpleName, null)
                             }
                         }
                     }
@@ -127,22 +115,14 @@ class MainActivity : AudioServiceActivity() {
                 "readChunk" -> {
                     executor.execute {
                         try {
-                            val uriText = call.argument<String>("uri")
-                                ?: throw IllegalArgumentException("uri is required")
-                            val offset = call.argument<Number>("offset")?.toLong()
-                                ?: throw IllegalArgumentException("offset is required")
-                            val length = call.argument<Number>("length")?.toInt()
-                                ?: throw IllegalArgumentException("length is required")
-
+                            val uriText = call.argument<String>("uri") ?: throw IllegalArgumentException("uri is required")
+                            val offset = call.argument<Number>("offset")?.toLong() ?: throw IllegalArgumentException("offset is required")
+                            val length = call.argument<Number>("length")?.toInt() ?: throw IllegalArgumentException("length is required")
                             val bytes = readChunk(uriText, offset, length)
                             mainHandler.post { result.success(bytes) }
                         } catch (e: Exception) {
                             mainHandler.post {
-                                result.error(
-                                    "CONTENT_READ_FAILED",
-                                    e.message ?: e.javaClass.simpleName,
-                                    null
-                                )
+                                result.error("CONTENT_READ_FAILED", e.message ?: e.javaClass.simpleName, null)
                             }
                         }
                     }
@@ -151,19 +131,13 @@ class MainActivity : AudioServiceActivity() {
                 "uploadChunkToUrl" -> {
                     executor.execute {
                         try {
-                            val transferId = call.argument<String>("transferId")
-                                ?: throw IllegalArgumentException("transferId is required")
-                            val uriText = call.argument<String>("uri")
-                                ?: throw IllegalArgumentException("uri is required")
-                            val uploadUrl = call.argument<String>("uploadUrl")
-                                ?: throw IllegalArgumentException("uploadUrl is required")
+                            val transferId = call.argument<String>("transferId") ?: throw IllegalArgumentException("transferId is required")
+                            val uriText = call.argument<String>("uri") ?: throw IllegalArgumentException("uri is required")
+                            val uploadUrl = call.argument<String>("uploadUrl") ?: throw IllegalArgumentException("uploadUrl is required")
                             val method = call.argument<String>("method") ?: "PUT"
-                            val offset = call.argument<Number>("offset")?.toLong()
-                                ?: throw IllegalArgumentException("offset is required")
-                            val length = call.argument<Number>("length")?.toInt()
-                                ?: throw IllegalArgumentException("length is required")
-                            val headers = call.argument<Map<String, String>>("headers")
-                                ?: emptyMap()
+                            val offset = call.argument<Number>("offset")?.toLong() ?: throw IllegalArgumentException("offset is required")
+                            val length = call.argument<Number>("length")?.toInt() ?: throw IllegalArgumentException("length is required")
+                            val headers = call.argument<Map<String, String>>("headers") ?: emptyMap()
 
                             val response = uploadChunkToUrl(
                                 transferId = transferId,
@@ -174,27 +148,16 @@ class MainActivity : AudioServiceActivity() {
                                 length = length,
                                 headers = headers,
                             )
-
                             mainHandler.post { result.success(response) }
                         } catch (e: NativeHttpException) {
                             mainHandler.post {
-                                result.error(
-                                    "HTTP_${e.statusCode}",
-                                    e.body,
-                                    mapOf(
-                                        "statusCode" to e.statusCode,
-                                        "body" to e.body,
-                                        "headers" to e.headers
-                                    )
-                                )
+                                result.error("HTTP_${e.statusCode}", e.body, mapOf(
+                                    "statusCode" to e.statusCode, "body" to e.body, "headers" to e.headers
+                                ))
                             }
                         } catch (e: Exception) {
                             mainHandler.post {
-                                result.error(
-                                    "NATIVE_UPLOAD_FAILED",
-                                    e.message ?: e.javaClass.simpleName,
-                                    null
-                                )
+                                result.error("NATIVE_UPLOAD_FAILED", e.message ?: e.javaClass.simpleName, null)
                             }
                         }
                     }
@@ -204,150 +167,126 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            appUpdateChannel
-        ).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "canRequestPackageInstalls" -> {
-                    result.success(canRequestPackageInstalls())
-                }
-
-                "openInstallPermissionSettings" -> {
-                    try {
-                        openInstallPermissionSettings()
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error(
-                            "OPEN_SETTINGS_FAILED",
-                            e.message ?: e.javaClass.simpleName,
-                            null
-                        )
-                    }
-                }
-
-                "installApk" -> {
-                    try {
-                        val path = call.argument<String>("path")
-                        if (path.isNullOrBlank()) {
-                            result.error("INVALID_PATH", "APK path is empty.", null)
-                            return@setMethodCallHandler
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, appUpdateChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canRequestPackageInstalls" -> result.success(canRequestPackageInstalls())
+                    "openInstallPermissionSettings" -> {
+                        try {
+                            openInstallPermissionSettings()
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("OPEN_SETTINGS_FAILED", e.message ?: e.javaClass.simpleName, null)
                         }
-
-                        installApk(path)
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error(
-                            "INSTALL_APK_FAILED",
-                            e.message ?: e.javaClass.simpleName,
-                            null
-                        )
                     }
+                    "installApk" -> {
+                        try {
+                            val path = call.argument<String>("path")
+                            if (path.isNullOrBlank()) {
+                                result.error("INVALID_PATH", "APK path is empty.", null)
+                                return@setMethodCallHandler
+                            }
+                            installApk(path)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("INSTALL_APK_FAILED", e.message ?: e.javaClass.simpleName, null)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
-
-                else -> result.notImplemented()
             }
-        }
     }
 
     // -------------------------------------------------------------------------
-    // 自写文件选择器：MediaStore 查询
+    // MediaStore 查询（支持目录过滤，解除 2000 限制）
     // -------------------------------------------------------------------------
 
-    private fun listMediaFiles(category: String): List<Map<String, Any?>> {
+    private fun listMediaFiles(category: String, folderPath: String?): List<Map<String, Any?>> {
         val items = ArrayList<Map<String, Any?>>()
 
         val collection: Uri
-        val selection: String?
-        val selectionArgs: Array<String>?
+        var selection: String? = null
+        var selectionArgs: Array<String>? = null
         val sortOrder: String
 
         when (category) {
             "image" -> {
                 collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                selection = null
-                selectionArgs = null
                 sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
             }
             "video" -> {
                 collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                selection = null
-                selectionArgs = null
                 sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
             }
             "audio" -> {
                 collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                selection = null
-                selectionArgs = null
                 sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
             }
             "apk" -> {
                 collection = MediaStore.Files.getContentUri("external")
-                selection =
-                    "(${MediaStore.MediaColumns.MIME_TYPE} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)"
-                selectionArgs = arrayOf(
-                    "application/vnd.android.package-archive",
-                    "%.apk"
-                )
+                selection = "(${MediaStore.MediaColumns.MIME_TYPE} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)"
+                selectionArgs = arrayOf("application/vnd.android.package-archive", "%.apk")
                 sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
             }
             "other" -> {
                 collection = MediaStore.Files.getContentUri("external")
-                selection =
-                    "(${MediaStore.MediaColumns.SIZE} > 0 AND ${MediaStore.MediaColumns.DATA} IS NOT NULL)"
-                selectionArgs = null
+                selection = "(${MediaStore.MediaColumns.SIZE} > 0 AND ${MediaStore.MediaColumns.DATA} IS NOT NULL)"
                 sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
             }
             else -> return items
+        }
+
+        // 追加目录过滤条件
+        if (!folderPath.isNullOrEmpty()) {
+            val folderSel = "${MediaStore.MediaColumns.DATA} LIKE ?"
+            if (selection != null) {
+                selection = "($selection) AND ($folderSel)"
+                val args = mutableListOf<String>()
+                selectionArgs?.let { args.addAll(it) }
+                args.add("$folderPath%")
+                selectionArgs = args.toTypedArray()
+            } else {
+                selection = folderSel
+                selectionArgs = arrayOf("$folderPath%")
+            }
         }
 
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.SIZE,
-            MediaStore.MediaColumns.MIME_TYPE
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.DATA // 获取真实路径用于提取目录
         )
 
         try {
-            contentResolver.query(
-                collection,
-                projection,
-                selection,
-                selectionArgs,
-                sortOrder
-            )?.use { cursor ->
+            contentResolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
                 val idIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val mimeIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+                val dataIdx = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
 
-                while (cursor.moveToNext() && items.size < MAX_MEDIA_ITEMS) {
+                // 解除 2000 限制，调整为 50000 防止 OOM
+                while (cursor.moveToNext() && items.size < 50000) {
                     val id = cursor.getLong(idIdx)
                     val uri = ContentUris.withAppendedId(collection, id)
                     items.add(
                         mapOf(
                             "uri" to uri.toString(),
-                            "name" to (cursor.getString(nameIdx)
-                                ?: uri.lastPathSegment
-                                ?: "unknown"),
+                            "name" to (cursor.getString(nameIdx) ?: uri.lastPathSegment ?: "unknown"),
                             "size" to cursor.getLong(sizeIdx),
-                            "mimeType" to cursor.getString(mimeIdx)
+                            "mimeType" to cursor.getString(mimeIdx),
+                            "path" to cursor.getString(dataIdx) // 返回真实路径
                         )
                     )
                 }
             }
-        } catch (_: SecurityException) {
-            // 未授予读取权限
         } catch (_: Exception) {
-            // 忽略其他异常
         }
 
         return items
     }
-
-    // -------------------------------------------------------------------------
-    // 自写文件选择器：缩略图
-    // -------------------------------------------------------------------------
 
     private fun loadThumbnail(uriText: String, maxSize: Int): ByteArray? {
         val uri = Uri.parse(uriText)
@@ -371,20 +310,12 @@ class MainActivity : AudioServiceActivity() {
                 val mmr = MediaMetadataRetriever()
                 try {
                     mmr.setDataSource(this, uri)
-                    mmr.getFrameAtTime(
-                        0,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                    )
+                    mmr.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 } finally {
-                    try {
-                        mmr.release()
-                    } catch (_: Exception) {
-                    }
+                    try { mmr.release() } catch (_: Exception) {}
                 }
             } else {
-                contentResolver.openInputStream(uri)?.use { input ->
-                    BitmapFactory.decodeStream(input)
-                }
+                contentResolver.openInputStream(uri)?.use { input -> BitmapFactory.decodeStream(input) }
             }
 
             bitmap?.let { bmp ->
@@ -422,19 +353,12 @@ class MainActivity : AudioServiceActivity() {
     // -------------------------------------------------------------------------
 
     private fun canRequestPackageInstalls(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            packageManager.canRequestPackageInstalls()
-        } else {
-            true
-        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) packageManager.canRequestPackageInstalls() else true
     }
 
     private fun openInstallPermissionSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName")
-            )
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
         }
@@ -442,22 +366,13 @@ class MainActivity : AudioServiceActivity() {
 
     private fun installApk(path: String) {
         val file = File(path)
-        if (!file.exists()) {
-            throw IllegalArgumentException("APK file does not exist: $path")
-        }
-
-        val uri = FileProvider.getUriForFile(
-            this,
-            "$packageName.fileprovider",
-            file
-        )
-
+        if (!file.exists()) throw IllegalArgumentException("APK file does not exist: $path")
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-
         try {
             startActivity(intent)
         } catch (e: ActivityNotFoundException) {
@@ -466,7 +381,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     // -------------------------------------------------------------------------
-    // 系统文件选择器
+    // 系统文件选择器 & 其他原有逻辑
     // -------------------------------------------------------------------------
 
     private fun launchFilePicker(type: String, allowMultiple: Boolean) {
@@ -477,7 +392,6 @@ class MainActivity : AudioServiceActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
-
         startActivityForResult(intent, pickFilesRequestCode)
     }
 
@@ -495,36 +409,27 @@ class MainActivity : AudioServiceActivity() {
         if (requestCode == pickFilesRequestCode) {
             val result = pendingPickFilesResult
             pendingPickFilesResult = null
-
             if (result == null) {
                 super.onActivityResult(requestCode, resultCode, data)
                 return
             }
-
             if (resultCode != Activity.RESULT_OK || data == null) {
                 result.success(emptyList<Map<String, Any?>>())
                 return
             }
-
             try {
                 val items = collectPickedFiles(data)
                 result.success(items)
             } catch (e: Exception) {
-                result.error(
-                    "PICKER_RESULT_FAILED",
-                    e.message ?: e.javaClass.simpleName,
-                    null
-                )
+                result.error("PICKER_RESULT_FAILED", e.message ?: e.javaClass.simpleName, null)
             }
             return
         }
-
         super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun collectPickedFiles(data: Intent): List<Map<String, Any?>> {
         val result = ArrayList<Map<String, Any?>>()
-
         val clipData = data.clipData
         if (clipData != null && clipData.itemCount > 0) {
             for (i in 0 until clipData.itemCount) {
@@ -534,12 +439,10 @@ class MainActivity : AudioServiceActivity() {
             }
             return result
         }
-
         data.data?.let { uri ->
             persistReadPermission(uri.toString())
             result.add(fileInfoMap(uri))
         }
-
         return result
     }
 
@@ -548,41 +451,23 @@ class MainActivity : AudioServiceActivity() {
         val name = displayNameAndSize.first ?: uri.lastPathSegment ?: "unknown"
         val size = displayNameAndSize.second ?: querySizeFromFileDescriptor(uri) ?: 0L
         val mimeType = contentResolver.getType(uri)
-
         return mapOf(
             "uri" to uri.toString(),
             "name" to name,
             "size" to size,
-            "mimeType" to mimeType
+            "mimeType" to mimeType,
+            "path" to "" // 系统选择器的 content:// 无法直接得出目录
         )
     }
 
     private fun queryDisplayNameAndSize(uri: Uri): Pair<String?, Long?> {
         return try {
-            contentResolver.query(
-                uri,
-                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-                null,
-                null,
-                null
-            )?.use { cursor ->
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (!cursor.moveToFirst()) return Pair(null, null)
-
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-
-                val name = if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
-                    cursor.getString(nameIndex)
-                } else {
-                    null
-                }
-
-                val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
-                    cursor.getLong(sizeIndex)
-                } else {
-                    null
-                }
-
+                val name = if (nameIndex >= 0 && !cursor.isNull(nameIndex)) cursor.getString(nameIndex) else null
+                val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else null
                 Pair(name, size)
             } ?: Pair(null, null)
         } catch (_: Exception) {
@@ -612,66 +497,42 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // 分片读取 / 原生上传
-    // -------------------------------------------------------------------------
-
     private fun readChunk(uriText: String, offset: Long, length: Int): ByteArray {
         require(offset >= 0) { "offset must be >= 0" }
         require(length >= 0) { "length must be >= 0" }
         if (length == 0) return ByteArray(0)
-
         val uri = Uri.parse(uriText)
-
         try {
             contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 FileInputStream(pfd.fileDescriptor).use { fis ->
-                    val channel = fis.channel
-                    channel.position(offset)
+                    fis.channel.position(offset)
                     return readExact(fis, length)
                 }
             }
-        } catch (_: Exception) {
-        }
-
+        } catch (_: Exception) {}
         contentResolver.openInputStream(uri)?.use { input ->
             skipFully(input, offset)
             return readExact(input, length)
         }
-
         throw IllegalStateException("Cannot open input stream: $uriText")
     }
 
     private fun uploadChunkToUrl(
-        transferId: String,
-        uriText: String,
-        uploadUrl: String,
-        method: String,
-        offset: Long,
-        length: Int,
-        headers: Map<String, String>,
+        transferId: String, uriText: String, uploadUrl: String, method: String,
+        offset: Long, length: Int, headers: Map<String, String>,
     ): Map<String, Any?> {
-        require(offset >= 0) { "offset must be >= 0" }
-        require(length >= 0) { "length must be >= 0" }
-
         val connection = URL(uploadUrl).openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.doOutput = true
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 120_000
         connection.readTimeout = 600_000
-
-        headers.forEach { (key, value) ->
-            connection.setRequestProperty(key, value)
-        }
-
+        headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
         connection.setFixedLengthStreamingMode(length)
-
         val uri = Uri.parse(uriText)
 
         try {
             connection.connect()
-
             connection.outputStream.use { output ->
                 try {
                     contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -697,26 +558,15 @@ class MainActivity : AudioServiceActivity() {
                 ?.mapValues { it.value?.joinToString(",") ?: "" }
                 ?: emptyMap()
 
-            if (status !in 200..299) {
-                throw NativeHttpException(status, body, responseHeaders)
-            }
+            if (status !in 200..299) throw NativeHttpException(status, body, responseHeaders)
 
-            return mapOf(
-                "statusCode" to status,
-                "body" to body,
-                "headers" to responseHeaders
-            )
+            return mapOf("statusCode" to status, "body" to body, "headers" to responseHeaders)
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun copyExactToOutput(
-        transferId: String,
-        input: InputStream,
-        output: java.io.OutputStream,
-        length: Int
-    ) {
+    private fun copyExactToOutput(transferId: String, input: InputStream, output: java.io.OutputStream, length: Int) {
         val buffer = ByteArray(256 * 1024)
         var remaining = length
         var sent = 0
@@ -725,39 +575,23 @@ class MainActivity : AudioServiceActivity() {
         while (remaining > 0) {
             val read = input.read(buffer, 0, minOf(buffer.size, remaining))
             if (read <= 0) break
-
             output.write(buffer, 0, read)
             sent += read
             remaining -= read
-
             val now = System.currentTimeMillis()
             if (sent == length || now - lastProgressAt >= 500) {
                 lastProgressAt = now
                 postUploadProgress(transferId, sent, length)
             }
         }
-
         output.flush()
-
-        if (sent != length) {
-            throw IllegalStateException(
-                "Unexpected EOF while uploading chunk: sent=$sent expected=$length"
-            )
-        }
-
+        if (sent != length) throw IllegalStateException("Unexpected EOF while uploading chunk: sent=$sent expected=$length")
         postUploadProgress(transferId, sent, length)
     }
 
     private fun postUploadProgress(transferId: String, sent: Int, total: Int) {
         mainHandler.post {
-            channel.invokeMethod(
-                "uploadProgress",
-                mapOf(
-                    "transferId" to transferId,
-                    "sent" to sent,
-                    "total" to total
-                )
-            )
+            channel.invokeMethod("uploadProgress", mapOf("transferId" to transferId, "sent" to sent, "total" to total))
         }
     }
 
@@ -774,43 +608,29 @@ class MainActivity : AudioServiceActivity() {
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         val out = ByteArrayOutputStream(length)
         var remaining = length
-
         while (remaining > 0) {
             val read = input.read(buffer, 0, minOf(buffer.size, remaining))
             if (read <= 0) break
             out.write(buffer, 0, read)
             remaining -= read
         }
-
         return out.toByteArray()
     }
 
     private fun skipFully(input: InputStream, bytesToSkip: Long) {
         var remaining = bytesToSkip
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-
         while (remaining > 0) {
             val skipped = input.skip(remaining)
             if (skipped > 0) {
                 remaining -= skipped
                 continue
             }
-
             val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-            if (read <= 0) {
-                throw IllegalStateException("Cannot skip to requested offset")
-            }
+            if (read <= 0) throw IllegalStateException("Cannot skip to requested offset")
             remaining -= read.toLong()
         }
     }
 
-    class NativeHttpException(
-        val statusCode: Int,
-        val body: String,
-        val headers: Map<String, String>
-    ) : Exception("HTTP $statusCode: $body")
-
-    private companion object {
-        const val MAX_MEDIA_ITEMS = 2000
-    }
+    class NativeHttpException(val statusCode: Int, val body: String, val headers: Map<String, String>) : Exception("HTTP $statusCode: $body")
 }
