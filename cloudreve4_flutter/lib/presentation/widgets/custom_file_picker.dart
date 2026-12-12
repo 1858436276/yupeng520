@@ -127,7 +127,10 @@ class CustomFilePickerPage extends StatefulWidget {
 class _PermissionCheck {
   final bool granted;
   final bool permanentlyDenied;
-  const _PermissionCheck({required this.granted, this.permanentlyDenied = false});
+  const _PermissionCheck({
+    required this.granted,
+    this.permanentlyDenied = false,
+  });
 }
 
 class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
@@ -135,12 +138,17 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
   bool _permissionDenied = false;
   bool _permanentlyDenied = false;
   String? _error;
+  
   List<NativePickedFile> _items = [];
   final Set<String> _selectedUris = {};
 
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   String _query = '';
+
+  // 目录筛选状态
+  String? _selectedFolderPath;
+  List<MapEntry<String, String>> _folders = []; // Key: 目录路径, Value: 目录名
 
   List<NativePickedFile> get _filteredItems {
     if (_query.trim().isEmpty) return _items;
@@ -172,6 +180,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
 
   Future<_PermissionCheck> _ensurePermission() async {
     if (!Platform.isAndroid) return const _PermissionCheck(granted: true);
+    
     switch (widget.category) {
       case CustomPickerCategory.image:
         return _checkAndRequest(Permission.photos);
@@ -190,10 +199,12 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
     if (status.isGranted || status.isLimited) {
       return const _PermissionCheck(granted: true);
     }
+    
     status = await permission.request();
     if (status.isGranted || status.isLimited) {
       return const _PermissionCheck(granted: true);
     }
+    
     return _PermissionCheck(
       granted: false,
       permanentlyDenied: status.isPermanentlyDenied,
@@ -204,11 +215,14 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
     if (await Permission.manageExternalStorage.isGranted) {
       return const _PermissionCheck(granted: true);
     }
+    
     final status = await Permission.manageExternalStorage.request();
+    
     if (status.isGranted) return const _PermissionCheck(granted: true);
     if (await Permission.manageExternalStorage.isGranted) {
       return const _PermissionCheck(granted: true);
     }
+    
     return _PermissionCheck(
       granted: false,
       permanentlyDenied: status.isPermanentlyDenied || status.isDenied,
@@ -236,9 +250,31 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
     }
 
     try {
-      final items =
-          await NativeContentReader.instance.listMediaFiles(widget.category.key);
+      final items = await NativeContentReader.instance.listMediaFiles(
+        widget.category.key,
+        folderPath: _selectedFolderPath,
+      );
       if (!mounted) return;
+
+      // 如果是首次加载（全部文件），提取目录列表
+      if (_selectedFolderPath == null) {
+        final folderMap = <String, String>{};
+        for (final file in items) {
+          if (file.path.isNotEmpty) {
+            final lastSlash = file.path.lastIndexOf('/');
+            if (lastSlash > 0) {
+              final dirPath = file.path.substring(0, lastSlash);
+              final dirName = dirPath.split('/').last;
+              if (dirName.isNotEmpty) {
+                folderMap[dirPath] = dirName;
+              }
+            }
+          }
+        }
+        _folders = folderMap.entries.toList();
+        _folders.sort((a, b) => a.value.compareTo(b.value));
+      }
+
       setState(() {
         _items = items;
         _loading = false;
@@ -266,6 +302,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
     final visible = _filteredItems;
     if (visible.isEmpty) return;
     final allSelected = visible.every((e) => _selectedUris.contains(e.uri));
+    
     setState(() {
       if (allSelected) {
         for (final e in visible) {
@@ -295,8 +332,10 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
       appBar: _buildAppBar(context),
       body: Column(
         children: [
-          if (!_loading && !_permissionDenied && _items.isNotEmpty)
+          if (!_loading && !_permissionDenied && _items.isNotEmpty) ...[
             _buildSearchBar(context),
+            _buildFolderFilter(context), // 目录筛选 Chip
+          ],
           Expanded(child: _buildBody(context)),
         ],
       ),
@@ -373,7 +412,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
   Widget _buildSearchBar(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       child: Container(
         height: 42,
         decoration: BoxDecoration(
@@ -414,11 +453,84 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
     );
   }
 
+  Widget _buildFolderFilter(BuildContext context) {
+    if (_folders.isEmpty) return const SizedBox.shrink();
+    final colorScheme = Theme.of(context).colorScheme;
+    final accent = widget.category.accent;
+
+    return Container(
+      height: 44,
+      margin: const EdgeInsets.only(bottom: 4),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
+          _buildFolderChip(
+            context,
+            label: '全部文件',
+            isSelected: _selectedFolderPath == null,
+            onTap: () {
+              setState(() => _selectedFolderPath = null);
+              _load();
+            },
+            accent: accent,
+          ),
+          ..._folders.map((folder) => _buildFolderChip(
+            context,
+            label: folder.value,
+            isSelected: _selectedFolderPath == folder.key,
+            onTap: () {
+              setState(() => _selectedFolderPath = folder.key);
+              _load();
+            },
+            accent: accent,
+          )),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFolderChip(BuildContext context, {
+    required String label, 
+    required bool isSelected, 
+    required VoidCallback onTap, 
+    required Color accent,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(
+          label, 
+          style: TextStyle(
+            fontSize: 12.5,
+            color: isSelected ? accent : colorScheme.onSurfaceVariant,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+        selected: isSelected,
+        onSelected: (_) => onTap(),
+        showCheckmark: false,
+        backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        selectedColor: accent.withValues(alpha: 0.12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: isSelected ? accent : Colors.transparent, 
+            width: 1.5,
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      ),
+    );
+  }
+
   Widget _buildBody(BuildContext context) {
     if (_loading) return _buildSkeleton(context);
     if (_permissionDenied) return _buildPermissionView(context);
     if (_error != null) return _buildErrorView(context);
     if (_filteredItems.isEmpty) return _buildEmptyView(context);
+    
     return widget.category.isMediaGrid
         ? _buildMediaGrid(context)
         : _buildFileList(context);
@@ -441,6 +553,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
         itemBuilder: (_, __) => _SkeletonBox(color: base, radius: 12),
       );
     }
+    
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       itemCount: 9,
@@ -543,9 +656,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
                 shape: BoxShape.circle,
               ),
               child: Icon(
-                _permanentlyDenied
-                    ? LucideIcons.shieldAlert
-                    : LucideIcons.lock,
+                _permanentlyDenied ? LucideIcons.shieldAlert : LucideIcons.lock,
                 size: 40,
                 color: colorScheme.primary,
               ),
@@ -554,10 +665,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
             Text(
               widget.category.permissionHint,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Text(
@@ -565,10 +673,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
                   ? '权限已被永久拒绝，请前往系统设置手动开启。'
                   : '未获得权限无法列出文件。',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: colorScheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 13, color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 24),
             if (_permanentlyDenied)
@@ -577,11 +682,8 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
                 icon: const Icon(LucideIcons.settings, size: 16),
                 label: const Text('打开系统设置'),
                 style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               )
             else
@@ -590,11 +692,8 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
                 icon: const Icon(LucideIcons.refreshCw, size: 16),
                 label: const Text('重新授权'),
                 style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
           ],
@@ -611,8 +710,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(LucideIcons.alertTriangle,
-                size: 56, color: colorScheme.error),
+            Icon(LucideIcons.alertTriangle, size: 56, color: colorScheme.error),
             const SizedBox(height: 16),
             const Text(
               '读取失败',
@@ -622,10 +720,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
             Text(
               _error ?? '',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.5,
-                color: colorScheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 12.5, color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 20),
             FilledButton.icon(
@@ -633,11 +728,8 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
               icon: const Icon(LucideIcons.refreshCw, size: 16),
               label: const Text('重试'),
               style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 24, vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ],
@@ -673,18 +765,14 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
             ),
             const SizedBox(height: 16),
             OutlinedButton.icon(
-              onPressed: isSearching
-                  ? () => _searchController.clear()
-                  : _load,
+              onPressed: isSearching ? () => _searchController.clear() : _load,
               icon: Icon(
                 isSearching ? LucideIcons.x : LucideIcons.refreshCw,
                 size: 16,
               ),
               label: Text(isSearching ? '清除搜索' : '刷新'),
               style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ],
@@ -725,8 +813,7 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
                         Container(
                           constraints: const BoxConstraints(minWidth: 26),
                           height: 26,
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
                           decoration: BoxDecoration(
                             color: colorScheme.primary,
                             borderRadius: BorderRadius.circular(13),
@@ -767,15 +854,9 @@ class _CustomFilePickerPageState extends State<CustomFilePickerPage> {
             icon: const Icon(LucideIcons.uploadCloud, size: 18),
             label: const Text('确认上传'),
             style: FilledButton.styleFrom(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              textStyle: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -917,8 +998,7 @@ class _MediaThumbState extends State<_MediaThumb> {
                     border: Border.all(color: Colors.white, width: 1.5),
                   ),
                   child: widget.isSelected
-                      ? const Icon(LucideIcons.check,
-                          size: 12, color: Colors.white)
+                      ? const Icon(LucideIcons.check, size: 12, color: Colors.white)
                       : null,
                 ),
               ),
@@ -955,8 +1035,7 @@ class _MediaThumbState extends State<_MediaThumb> {
             height: 16,
             child: CircularProgressIndicator(
               strokeWidth: 1.6,
-              valueColor:
-                  AlwaysStoppedAnimation(widget.category.accent),
+              valueColor: AlwaysStoppedAnimation(widget.category.accent),
             ),
           ),
         ),
@@ -1010,8 +1089,7 @@ class _MediaRow extends StatelessWidget {
           decoration: BoxDecoration(
             color: isSelected
                 ? accent.withValues(alpha: 0.08)
-                : colorScheme.surfaceContainerHighest
-                    .withValues(alpha: 0.35),
+                : colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isSelected ? accent : Colors.transparent,
@@ -1073,14 +1151,12 @@ class _MediaRow extends StatelessWidget {
                   color: isSelected ? accent : Colors.transparent,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color:
-                        isSelected ? accent : colorScheme.outlineVariant,
+                    color: isSelected ? accent : colorScheme.outlineVariant,
                     width: 1.8,
                   ),
                 ),
                 child: isSelected
-                    ? const Icon(LucideIcons.check,
-                        size: 13, color: Colors.white)
+                    ? const Icon(LucideIcons.check, size: 13, color: Colors.white)
                     : null,
               ),
             ],
@@ -1127,7 +1203,6 @@ String _formatSize(int bytes) {
     i++;
   }
   final fixed = i == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
-  final compact =
-      fixed.endsWith('.0') ? fixed.substring(0, fixed.length - 2) : fixed;
+  final compact = fixed.endsWith('.0') ? fixed.substring(0, fixed.length - 2) : fixed;
   return '$compact${units[i]}';
 }
