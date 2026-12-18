@@ -26,6 +26,7 @@ class FileInfoPanel extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      useSafeArea: true,
       builder: (_) => _FileInfoSheet(file: file),
     );
   }
@@ -38,7 +39,11 @@ class _FileInfoPanelState extends State<FileInfoPanel> {
   @override
   Widget build(BuildContext context) {
     return Drawer(
-      child: FileInfoPanelContent(file: widget.file),
+      child: SafeArea(
+        top: true,
+        bottom: false,
+        child: FileInfoPanelContent(file: widget.file),
+      ),
     );
   }
 }
@@ -56,7 +61,10 @@ class _FileInfoSheet extends StatelessWidget {
       maxChildSize: 0.95,
       expand: false,
       builder: (context, scrollController) {
-        return FileInfoPanelContent(file: file);
+        return FileInfoPanelContent(
+          file: file,
+          scrollController: scrollController,
+        );
       },
     );
   }
@@ -65,7 +73,13 @@ class _FileInfoSheet extends StatelessWidget {
 /// FileInfoPanel 的可复用内容区（不含 Drawer 壳）
 class FileInfoPanelContent extends StatefulWidget {
   final FileModel file;
-  const FileInfoPanelContent({super.key, required this.file});
+  final ScrollController? scrollController;
+
+  const FileInfoPanelContent({
+    super.key,
+    required this.file,
+    this.scrollController,
+  });
 
   @override
   State<FileInfoPanelContent> createState() => _FileInfoPanelContentState();
@@ -146,7 +160,9 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
           ),
           decoration: BoxDecoration(
             border: Border(
-              bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.2)),
+              bottom: BorderSide(
+                color: theme.dividerColor.withValues(alpha: 0.2),
+              ),
             ),
           ),
           child: Row(
@@ -190,16 +206,27 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(LucideIcons.alertCircle, size: 48, color: theme.colorScheme.error),
+          Icon(
+            LucideIcons.alertCircle,
+            size: 48,
+            color: theme.colorScheme.error,
+          ),
           const SizedBox(height: 12),
           Text('加载失败', style: theme.textTheme.titleSmall),
           const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text(_error ?? '', style: TextStyle(color: theme.hintColor, fontSize: 12), textAlign: TextAlign.center),
+            child: Text(
+              _error ?? '',
+              style: TextStyle(color: theme.hintColor, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
           ),
           const SizedBox(height: 12),
-          FilledButton.tonal(onPressed: _loadFileInfo, child: const Text('重试')),
+          FilledButton.tonal(
+            onPressed: _loadFileInfo,
+            child: const Text('重试'),
+          ),
         ],
       ),
     );
@@ -216,8 +243,17 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
             .toList() ??
         [];
 
+    final bottomSafeInset = MediaQuery.paddingOf(context).bottom;
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      controller: widget.scrollController,
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 16,
+        // 系统底部安全区 + 悬浮底部导航栏额外避让
+        bottom: 16 + bottomSafeInset + 80,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -238,23 +274,44 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
             ),
           ),
           const SizedBox(height: 16),
-          _buildInfoRow(LucideIcons.folderOpen, '位置', Uri.decodeComponent(file.relativePath)),
+          _buildInfoRow(
+            LucideIcons.folderOpen,
+            '位置',
+            Uri.decodeComponent(file.relativePath),
+          ),
           if (file.isFile)
             _buildInfoRow(
               LucideIcons.hardDrive,
               '大小',
               date_utils.DateUtils.formatFileSize(file.size),
             ),
-          _buildInfoRow(LucideIcons.calendarPlus, '创建时间', date_utils.DateUtils.formatDateTime(file.createdAt)),
-          _buildInfoRow(LucideIcons.calendar, '修改时间', date_utils.DateUtils.formatDateTime(file.updatedAt)),
+          _buildInfoRow(
+            LucideIcons.calendarPlus,
+            '创建时间',
+            date_utils.DateUtils.formatDateTime(file.createdAt),
+          ),
+          _buildInfoRow(
+            LucideIcons.calendar,
+            '修改时间',
+            date_utils.DateUtils.formatDateTime(file.updatedAt),
+          ),
           if (file.owned != null)
-            _buildInfoRow(LucideIcons.shield, '所有者', file.owned! ? '是' : '否'),
+            _buildInfoRow(
+              LucideIcons.shield,
+              '所有者',
+              file.owned! ? '是' : '否',
+            ),
 
           if (file.isFile && extendedInfo != null) ...[
             const SizedBox(height: 12),
             Divider(color: theme.dividerColor.withValues(alpha: 0.3)),
             const SizedBox(height: 8),
-            Text('扩展信息', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            Text(
+              '扩展信息',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: 8),
             _buildInfoRow(LucideIcons.fingerprint, '文件ID', file.id),
             if (file.primaryEntity != null)
@@ -284,7 +341,12 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
             const SizedBox(height: 12),
             Divider(color: theme.dividerColor.withValues(alpha: 0.3)),
             const SizedBox(height: 8),
-            Text('文件夹信息', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            Text(
+              '文件夹信息',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(height: 8),
             _buildFolderSummary(theme, colorScheme),
           ],
@@ -307,7 +369,12 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
       children: [
         Row(
           children: [
-            Text('版本历史', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            Text(
+              '版本历史',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -355,7 +422,8 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
     required bool isPreviewable,
     required FileModel file,
   }) {
-    final shortId = entity.id.length > 6 ? entity.id.substring(0, 6) : entity.id;
+    final shortId =
+        entity.id.length > 6 ? entity.id.substring(0, 6) : entity.id;
     final createdBy = entity.createdBy?.nickname ?? '未知';
 
     return Container(
@@ -365,7 +433,9 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
             ? colorScheme.primaryContainer.withValues(alpha: 0.15)
             : null,
         border: Border(
-          bottom: BorderSide(color: theme.dividerColor.withValues(alpha: 0.15)),
+          bottom: BorderSide(
+            color: theme.dividerColor.withValues(alpha: 0.15),
+          ),
         ),
       ),
       child: LayoutBuilder(
@@ -382,19 +452,22 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
             _buildVersionActionButton(
               icon: LucideIcons.download,
               tooltip: '下载',
-              onPressed: _isVersionLoading ? null : () => _downloadVersion(entity),
+              onPressed:
+                  _isVersionLoading ? null : () => _downloadVersion(entity),
             ),
             if (!isCurrent) ...[
               _buildVersionActionButton(
                 icon: LucideIcons.pin,
                 tooltip: '设为当前版本',
-                onPressed: _isVersionLoading ? null : () => _setCurrentVersion(entity),
+                onPressed:
+                    _isVersionLoading ? null : () => _setCurrentVersion(entity),
               ),
               _buildVersionActionButton(
                 icon: LucideIcons.trash2,
                 tooltip: '删除',
                 color: colorScheme.error,
-                onPressed: _isVersionLoading ? null : () => _deleteVersion(entity),
+                onPressed:
+                    _isVersionLoading ? null : () => _deleteVersion(entity),
               ),
             ],
           ];
@@ -440,8 +513,10 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
                       const SizedBox(height: 1),
                       Text(
                         '${date_utils.DateUtils.formatDateTime(entity.createdAt)} · $createdBy',
-                        style: const TextStyle(fontSize: 11, color: null)
-                            .copyWith(color: theme.hintColor),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: theme.hintColor,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -450,7 +525,10 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
                 ),
                 if (isNarrow) ...[
                   const SizedBox(height: 4),
-                  Row(children: actionButtons),
+                  Wrap(
+                    spacing: 0,
+                    children: actionButtons,
+                  ),
                 ],
               ],
             ),
@@ -486,14 +564,26 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildInfoRow(LucideIcons.hash, 'ID', entity.id),
-            _buildInfoRow(LucideIcons.hardDrive, '大小', date_utils.DateUtils.formatFileSize(entity.size)),
-            _buildInfoRow(LucideIcons.calendarPlus, '创建时间', date_utils.DateUtils.formatDateTime(entity.createdAt)),
+            _buildInfoRow(
+              LucideIcons.hardDrive,
+              '大小',
+              date_utils.DateUtils.formatFileSize(entity.size),
+            ),
+            _buildInfoRow(
+              LucideIcons.calendarPlus,
+              '创建时间',
+              date_utils.DateUtils.formatDateTime(entity.createdAt),
+            ),
             if (createdBy != null) ...[
               _buildInfoRow(LucideIcons.user, '创建者', createdBy.nickname),
               _buildInfoRow(LucideIcons.fingerprint, '创建者ID', createdBy.id),
             ],
             if (entity.storagePolicy != null)
-              _buildInfoRow(LucideIcons.server, '存储策略', '${entity.storagePolicy!.name} (${entity.storagePolicy!.type})'),
+              _buildInfoRow(
+                LucideIcons.server,
+                '存储策略',
+                '${entity.storagePolicy!.name} (${entity.storagePolicy!.type})',
+              ),
             if (entity.encryptedWith != null)
               _buildInfoRow(LucideIcons.lock, '加密', entity.encryptedWith!),
           ],
@@ -521,6 +611,8 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
       style: IconButton.styleFrom(
         padding: const EdgeInsets.all(4),
         minimumSize: const Size(28, 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
       ),
     );
   }
@@ -543,9 +635,11 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
     } else if (FileTypeUtils.isAudio(file.name)) {
       Navigator.of(context).pushNamed(RouteNames.audioPreview, arguments: args);
     } else if (FileTypeUtils.isMarkdown(file.name)) {
-      Navigator.of(context).pushNamed(RouteNames.markdownPreview, arguments: args);
+      Navigator.of(context)
+          .pushNamed(RouteNames.markdownPreview, arguments: args);
     } else if (FileTypeUtils.isTextCode(file.name)) {
-      Navigator.of(context).pushNamed(RouteNames.documentPreview, arguments: args);
+      Navigator.of(context)
+          .pushNamed(RouteNames.documentPreview, arguments: args);
     }
   }
 
@@ -596,12 +690,15 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
 
   Future<void> _deleteVersion(EntityModel entity) async {
     final colorScheme = Theme.of(context).colorScheme;
-    final shortId = entity.id.length > 6 ? entity.id.substring(0, 6) : entity.id;
+    final shortId =
+        entity.id.length > 6 ? entity.id.substring(0, 6) : entity.id;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('删除版本'),
-        content: Text('确定要删除版本 "$shortId" (${date_utils.DateUtils.formatFileSize(entity.size)}) 吗？'),
+        content: Text(
+          '确定要删除版本 "$shortId" (${date_utils.DateUtils.formatFileSize(entity.size)}) 吗？',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -644,15 +741,29 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
         children: [
           _buildInfoRow(LucideIcons.file, '包含文件', '${summary.files}'),
           _buildInfoRow(LucideIcons.folder, '包含文件夹', '${summary.folders}'),
-          _buildInfoRow(LucideIcons.hardDrive, '总大小', date_utils.DateUtils.formatFileSize(summary.size)),
+          _buildInfoRow(
+            LucideIcons.hardDrive,
+            '总大小',
+            date_utils.DateUtils.formatFileSize(summary.size),
+          ),
           if (!summary.completed)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Row(
                 children: [
-                  Icon(LucideIcons.alertCircle, size: 14, color: theme.colorScheme.error),
+                  Icon(
+                    LucideIcons.alertCircle,
+                    size: 14,
+                    color: theme.colorScheme.error,
+                  ),
                   const SizedBox(width: 6),
-                  Text('计算未完成，结果可能不完整', style: TextStyle(fontSize: 12, color: theme.colorScheme.error)),
+                  Text(
+                    '计算未完成，结果可能不完整',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -666,7 +777,12 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
     }
 
     return _isCalculatingFolder
-        ? const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()))
+        ? const Center(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: CircularProgressIndicator(),
+            ),
+          )
         : SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
@@ -688,7 +804,10 @@ class _FileInfoPanelContentState extends State<FileInfoPanelContent> {
           const SizedBox(width: 8),
           SizedBox(
             width: 72,
-            child: Text(label, style: TextStyle(fontSize: 13, color: theme.hintColor)),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13, color: theme.hintColor),
+            ),
           ),
           Expanded(
             child: SelectableText(
