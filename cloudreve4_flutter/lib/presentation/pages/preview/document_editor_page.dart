@@ -124,6 +124,10 @@ const Map<String, String> _kExtensionToLanguage = {
 const double _kDefaultFontSize = 14;
 
 class _DocumentEditorPageState extends State<DocumentEditorPage> {
+  static const Color _bg = Color(0xFF0D0D16);
+  static const Color _cardBg = Color(0xFF15151F);
+  static const Color _themeGreen = Color(0xFFA8C65A);
+
   late final CodeLineEditingController _controller;
   late final CodeFindController _findController;
 
@@ -180,7 +184,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage> {
     _controller = CodeLineEditingController.fromText('');
     _findController = CodeFindController(_controller);
     _controller.addListener(_onControllerChanged);
-    _theme = _themes.first;
+    _theme = _themes[1];
     _languageKey = _detectLanguageKey(widget.file.name);
     _restoreEditorTheme();
     // F9 / F12 用 HardwareKeyboard 在最早期拦截，避免与编辑器内 Focus 抢占
@@ -682,7 +686,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage> {
   Widget build(BuildContext context) {
     final highlight = _buildHighlightTheme();
     final isDark = _theme.dark;
-    final scaffoldColor = isDark ? const Color(0xFF1E1E1E) : const Color(0xFFFAFAFA);
+    final scaffoldColor = isDark ? _bg : const Color(0xFFFAFAFA);
 
     return PopScope(
       canPop: false,
@@ -747,13 +751,32 @@ class _DocumentEditorPageState extends State<DocumentEditorPage> {
 
   PreferredSizeWidget _buildAppBar(bool isDark) {
     final fg = isDark ? Colors.white : Colors.black87;
-    final subFg = isDark ? Colors.grey.shade400 : Colors.grey.shade700;
+    final subFg = isDark ? Colors.white54 : Colors.grey.shade700;
     final wide = MediaQuery.sizeOf(context).width >= 800;
+
     return AppBar(
-      backgroundColor: isDark ? const Color(0xFF252526) : Colors.white,
-      foregroundColor: fg,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       elevation: 0,
+      scrolledUnderElevation: 0,
+      systemOverlayStyle:
+          isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      foregroundColor: fg,
       titleSpacing: wide ? 8 : 4,
+      flexibleSpace: isDark
+          ? Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.85),
+                    Colors.transparent,
+                  ],
+                ),
+              ),
+            )
+          : null,
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -767,7 +790,11 @@ class _DocumentEditorPageState extends State<DocumentEditorPage> {
             child: Text(
               widget.file.name,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 15, color: fg),
+              style: TextStyle(
+                fontSize: 15,
+                color: fg,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -1051,87 +1078,176 @@ class _DocumentEditorPageState extends State<DocumentEditorPage> {
 
   Widget _buildBody(CodeHighlightTheme? highlight, bool isDark) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, color: Colors.redAccent, size: 36),
-            const SizedBox(height: 12),
-            Text('加载失败: $_error', textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _loadRemote,
-              icon: const Icon(Icons.refresh),
-              label: const Text('重试'),
+            const SizedBox(
+              width: 32,
+              height: 32,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: Colors.white70,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              '正在加载文档...',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.6),
+                fontSize: 13,
+              ),
             ),
           ],
         ),
       );
     }
-    final fg = isDark ? Colors.white : Colors.black87;
-    return CodeEditor(
-      key: _editorKey,
-      controller: _controller,
-      findController: _findController,
-      wordWrap: _wordWrap,
-      shortcutOverrideActions: {
-        CodeShortcutSaveIntent: CallbackAction<CodeShortcutSaveIntent>(
-          onInvoke: (_) {
-            if (!_isLoading && !_saving && _dirty) _save();
-            return null;
-          },
+
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.06),
+                ),
+                child: const Icon(
+                  Icons.error_outline_rounded,
+                  size: 44,
+                  color: Colors.white54,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Text(
+                '加载失败：$_error',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  height: 1.5,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
+              ),
+              const SizedBox(height: 26),
+              FilledButton.icon(
+                onPressed: _loadRemote,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('重试'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _themeGreen,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 26,
+                    vertical: 13,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      },
-      chunkAnalyzer: _foldEnabled
-          ? const DefaultCodeChunkAnalyzer()
-          : const NonCodeChunkAnalyzer(),
-      style: CodeEditorStyle(
-        fontFamily: 'SourceCodePro',
-        fontSize: _fontSize,
-        codeTheme: highlight,
-        textColor: fg,
-        backgroundColor:
-            isDark ? const Color(0xFF1E1E1E) : const Color(0xFFFAFAFA),
-        cursorColor: isDark ? Colors.white : Colors.blueAccent,
-        selectionColor: isDark
-            ? const Color(0x553E5872)
-            : const Color(0x553B82F6),
+      );
+    }
+
+    final fg = isDark ? Colors.white : Colors.black87;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: isDark ? _cardBg : const Color(0xFFFAFAFA),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isDark ? Colors.white12 : Colors.black12,
+          ),
+        ),
+        child: CodeEditor(
+          key: _editorKey,
+          controller: _controller,
+          findController: _findController,
+          wordWrap: _wordWrap,
+          shortcutOverrideActions: {
+            CodeShortcutSaveIntent: CallbackAction<CodeShortcutSaveIntent>(
+              onInvoke: (_) {
+                if (!_isLoading && !_saving && _dirty) _save();
+                return null;
+              },
+            ),
+          },
+          chunkAnalyzer: _foldEnabled
+              ? const DefaultCodeChunkAnalyzer()
+              : const NonCodeChunkAnalyzer(),
+          style: CodeEditorStyle(
+            fontFamily: 'SourceCodePro',
+            fontSize: _fontSize,
+            codeTheme: highlight,
+            textColor: fg,
+            backgroundColor:
+                isDark ? _cardBg : const Color(0xFFFAFAFA),
+            cursorColor: isDark ? Colors.white : Colors.blueAccent,
+            selectionColor: isDark
+                ? const Color(0x553E5872)
+                : const Color(0x553B82F6),
+          ),
+          indicatorBuilder:
+              (context, editingController, chunkController, notifier) {
+            return Row(
+              children: [
+                if (_showLineNumbers)
+                  DefaultCodeLineNumber(
+                    controller: editingController,
+                    notifier: notifier,
+                  ),
+                if (_foldEnabled)
+                  DefaultCodeChunkIndicator(
+                    width: 18,
+                    controller: chunkController,
+                    notifier: notifier,
+                  ),
+              ],
+            );
+          },
+          findBuilder: (context, controller, readOnly) =>
+              _CodeFindPanel(
+            controller: controller,
+            readOnly: readOnly,
+            isDark: isDark,
+          ),
+        ),
       ),
-      indicatorBuilder:
-          (context, editingController, chunkController, notifier) {
-        return Row(
-          children: [
-            if (_showLineNumbers)
-              DefaultCodeLineNumber(
-                controller: editingController,
-                notifier: notifier,
-              ),
-            if (_foldEnabled)
-              DefaultCodeChunkIndicator(
-                width: 18,
-                controller: chunkController,
-                notifier: notifier,
-              ),
-          ],
-        );
-      },
-      findBuilder: (context, controller, readOnly) =>
-          _CodeFindPanel(controller: controller, readOnly: readOnly, isDark: isDark),
     );
   }
 
   Widget _buildStatusBar(bool isDark) {
-    final bg = isDark ? const Color(0xFF007ACC) : const Color(0xFF0E639C);
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final wide = MediaQuery.sizeOf(context).width >= 800;
+
     return Container(
-      height: 24,
-      color: bg,
-      padding: EdgeInsets.symmetric(horizontal: wide ? 12 : 8),
+      margin: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        bottom: 12 + bottomSafe,
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: wide ? 12 : 8,
+        vertical: 8,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white12),
+      ),
       child: DefaultTextStyle(
-        style: const TextStyle(fontSize: 11, color: Colors.white),
+        style: const TextStyle(
+          fontSize: 11,
+          color: Colors.white70,
+        ),
         child: wide ? _buildWideStatusBar() : _buildNarrowStatusBar(),
       ),
     );
@@ -1146,7 +1262,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage> {
         Icon(
           _dirty ? Icons.circle : Icons.check_circle,
           size: 11,
-          color: Colors.white,
+          color: _dirty ? Colors.orange : _themeGreen,
         ),
         const SizedBox(width: 6),
         Text(_dirty ? '未保存' : '已保存'),
@@ -1180,7 +1296,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage> {
         Icon(
           _dirty ? Icons.circle : Icons.check_circle,
           size: 11,
-          color: Colors.white,
+          color: _dirty ? Colors.orange : _themeGreen,
         ),
         const SizedBox(width: 4),
         Text(_dirty ? '未保存' : '已保存'),

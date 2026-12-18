@@ -57,12 +57,18 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   bool _saving = false;
   bool _sharing = false;
 
+  // --- 缩略图列表展开相关状态 ---
+  bool _showThumbnailList = false;
+  final Map<String, String> _thumbUrls = {};
+  final ScrollController _thumbScrollController = ScrollController();
+
   // --- 下滑关闭相关状态 ---
   double _pullDownOffset = 0.0;
   double? _startY;
   bool _isDraggingDown = false;
 
-  bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  bool get _isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   FileModel get _currentFile => _images[_index];
   bool get _canPrev => _images.length > 1 && _index > 0;
@@ -89,6 +95,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     _zoomController.removeListener(_onZoomTick);
     _zoomController.dispose();
     _photoController.dispose();
+    _thumbScrollController.dispose();
     if (!_isDesktop) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
@@ -111,6 +118,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         if (mounted) {
           setState(() {
             _imageUrl = url;
+            _thumbUrls[_currentFile.relativePath] = url;
             _isLoading = false;
           });
         }
@@ -129,6 +137,38 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
           _isLoading = false;
         });
       }
+    }
+  }
+
+  /// 批量加载列表中尚未缓存的缩略图 URL
+  Future<void> _loadThumbUrls() async {
+    final missing = _images
+        .where((f) => !_thumbUrls.containsKey(f.relativePath))
+        .map((f) => f.relativePath)
+        .toList();
+
+    if (missing.isEmpty) return;
+
+    try {
+      final response = await FileService().getDownloadUrls(
+        uris: missing,
+        download: false,
+        entity: widget.entityId,
+      );
+      final urls = response['urls'] as List<dynamic>? ?? [];
+      if (!mounted) return;
+
+      setState(() {
+        for (var i = 0; i < urls.length && i < missing.length; i++) {
+          final urlData = urls[i] as Map<String, dynamic>;
+          final url = urlData['url'] as String?;
+          if (url != null) {
+            _thumbUrls[missing[i]] = url;
+          }
+        }
+      });
+    } catch (_) {
+      // 缩略图加载失败不影响主流程
     }
   }
 
@@ -154,18 +194,59 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     }
   }
 
+  void _toggleThumbnailList() {
+    setState(() {
+      _showThumbnailList = !_showThumbnailList;
+    });
+    if (_showThumbnailList) {
+      _loadThumbUrls().then((_) {
+        if (mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _scrollToCurrentThumb();
+          });
+        }
+      });
+    }
+  }
+
+  void _scrollToCurrentThumb() {
+    if (!_thumbScrollController.hasClients) return;
+    const itemExtent = 104.0 + 8.0;
+    final viewport = _thumbScrollController.position.viewportDimension;
+    final target = (_index * itemExtent - (viewport - itemExtent) / 2).clamp(
+      0.0,
+      _thumbScrollController.position.maxScrollExtent,
+    );
+    _thumbScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
   void _jumpTo(int index) {
+    if (index < 0 || index >= _images.length) return;
     _zoomController.stop();
     _photoController.scale = 1.0;
+
+    final targetFile = _images[index];
+    final cachedUrl = _thumbUrls[targetFile.relativePath];
+
     setState(() {
       _index = index;
       _quarterTurns = 0;
-      _isLoading = true;
+      _isLoading = cachedUrl == null;
       _errorMessage = null;
-      _imageUrl = null;
+      _imageUrl = cachedUrl;
       _pullDownOffset = 0;
     });
+
     _loadImageUrl();
+    if (_showThumbnailList) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToCurrentThumb();
+      });
+    }
   }
 
   void _goPrev() {
@@ -178,8 +259,10 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
 
   void _onPointerSignal(PointerScrollEvent e) {
     final isControlPressed =
-        HardwareKeyboard.instance.logicalKeysPressed.contains(LogicalKeyboardKey.controlLeft) ||
-        HardwareKeyboard.instance.logicalKeysPressed.contains(LogicalKeyboardKey.controlRight);
+        HardwareKeyboard.instance.logicalKeysPressed
+                .contains(LogicalKeyboardKey.controlLeft) ||
+            HardwareKeyboard.instance.logicalKeysPressed
+                .contains(LogicalKeyboardKey.controlRight);
     if (!isControlPressed) return;
     final current = _photoController.scale ?? 1.0;
     final target = (current - e.scrollDelta.dy * 0.001).clamp(0.1, 5.0);
@@ -192,7 +275,6 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     _animateScaleTo(target);
   }
 
-  // 替换掉原来的 _onPullDown
   void _handlePointerDown(PointerDownEvent event) {
     // 仅在图片未放大时允许下拉手势
     if ((_photoController.scale ?? 1.0) > 1.05) return;
@@ -279,11 +361,13 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         ToastHelper.failure('无法获取下载目录');
         return;
       }
-      var dest = File('${dir.path}${Platform.pathSeparator}${_currentFile.name}');
+      var dest =
+          File('${dir.path}${Platform.pathSeparator}${_currentFile.name}');
       var index = 1;
       while (dest.existsSync()) {
         final dot = _currentFile.name.lastIndexOf('.');
-        final stem = dot > 0 ? _currentFile.name.substring(0, dot) : _currentFile.name;
+        final stem =
+            dot > 0 ? _currentFile.name.substring(0, dot) : _currentFile.name;
         final ext = dot > 0 ? _currentFile.name.substring(dot) : '';
         dest = File('${dir.path}${Platform.pathSeparator}$stem($index)$ext');
         index++;
@@ -303,7 +387,9 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     try {
       final bytes = await _downloadBytes();
       final tempDir = await getTemporaryDirectory();
-      final file = File('${tempDir.path}${Platform.pathSeparator}${_currentFile.name}');
+      final file = File(
+        '${tempDir.path}${Platform.pathSeparator}${_currentFile.name}',
+      );
       await file.writeAsBytes(bytes);
       await Share.shareXFiles(
         [XFile(file.path, mimeType: _mimeType())],
@@ -327,7 +413,7 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         fit: StackFit.expand,
         children: [
           _buildBody(),
-          
+
           // 左右切换按钮（悬浮在两侧）
           if (_images.length > 1 && _pullDownOffset == 0)
             IgnorePointer(
@@ -341,17 +427,25 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(left: 16),
-                      child: _buildNavButton(Icons.chevron_left, _canPrev, _goPrev),
+                      child: _buildNavButton(
+                        Icons.chevron_left,
+                        _canPrev,
+                        _goPrev,
+                      ),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(right: 16),
-                      child: _buildNavButton(Icons.chevron_right, _canNext, _goNext),
+                      child: _buildNavButton(
+                        Icons.chevron_right,
+                        _canNext,
+                        _goNext,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-            
+
           // 顶部与底部控制栏（下拉时隐藏）
           if (_pullDownOffset == 0)
             AnimatedOpacity(
@@ -363,11 +457,150 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
                   children: [
                     _buildTopBar(),
                     const Spacer(),
+                    if (_showThumbnailList) _buildThumbnailPanel(),
                     _buildBottomBar(),
                   ],
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  /// 图二风格的缩略图展开面板（横向 3 列感、选中项主题色描边、右上角收起按钮）
+  Widget _buildThumbnailPanel() {
+    final bottomSafeArea = MediaQuery.of(context).padding.bottom;
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        bottom: 10 + bottomSafeArea * 0.2,
+      ),
+      padding: const EdgeInsets.only(top: 8, bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const horizontalPadding = 12.0;
+                  const separator = 8.0;
+                  final thumbSize = ((constraints.maxWidth -
+                              horizontalPadding * 2 -
+                              separator * 2) /
+                          3)
+                      .clamp(78.0, 112.0)
+                      .toDouble();
+
+                  return SizedBox(
+                    height: thumbSize,
+                    child: ListView.separated(
+                      controller: _thumbScrollController,
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: horizontalPadding,
+                      ),
+                      itemCount: _images.length,
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: separator),
+                      itemBuilder: (context, i) {
+                        final file = _images[i];
+                        final selected = i == _index;
+                        final url = _thumbUrls[file.relativePath];
+
+                        return GestureDetector(
+                          onTap: () => _jumpTo(i),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            width: thumbSize,
+                            height: thumbSize,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: selected
+                                    ? _themeGreen
+                                    : Colors.white.withValues(alpha: 0.15),
+                                width: selected ? 3 : 1,
+                              ),
+                              color: Colors.white.withValues(alpha: 0.06),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: url == null
+                                ? const Center(
+                                    child: SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white38,
+                                      ),
+                                    ),
+                                  )
+                                : CachedNetworkImage(
+                                    imageUrl: url,
+                                    fit: BoxFit.cover,
+                                    cacheManager:
+                                        CacheManagerService.instance.manager,
+                                    placeholder: (_, __) => const Center(
+                                      child: SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white38,
+                                        ),
+                                      ),
+                                    ),
+                                    errorWidget: (_, __, ___) => const Center(
+                                      child: Icon(
+                                        Icons.broken_image_rounded,
+                                        color: Colors.white30,
+                                        size: 22,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          // 右上角收起箭头（与图二一致的悬浮小按钮风格）
+          Positioned(
+            top: 0,
+            right: 10,
+            child: GestureDetector(
+              onTap: _toggleThumbnailList,
+              child: Container(
+                width: 38,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.white,
+                  size: 24,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -387,7 +620,11 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
             border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
           ),
           child: IconButton(
-            icon: Icon(icon, color: enabled ? Colors.white : Colors.white30, size: 28),
+            icon: Icon(
+              icon,
+              color: enabled ? Colors.white : Colors.white30,
+              size: 28,
+            ),
             onPressed: enabled ? onTap : null,
           ),
         ),
@@ -421,7 +658,11 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 20),
+            icon: const Icon(
+              Icons.arrow_back_ios_new,
+              color: Colors.white,
+              size: 20,
+            ),
             onPressed: () => Navigator.of(context).pop(),
           ),
           Expanded(
@@ -445,23 +686,38 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
                     if (ext.isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: Text(ext, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                        child: Text(
+                          ext,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                          ),
+                        ),
                       ),
                     if (_images.length > 1)
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           '${_index + 1} / ${_images.length}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 11),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                   ],
@@ -516,19 +772,24 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
           const SizedBox(height: 12),
           // 按钮行
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // 左侧：空占位或辅助信息（保持布局对称）
-              const SizedBox(width: 32),
-              
-              // 右侧：胶囊操作按钮组
               Expanded(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      if (_images.length > 1) ...[
+                        _buildPillButton(
+                          icon: Icons.view_list_rounded,
+                          label: _showThumbnailList ? '收起' : '列表',
+                          onTap: _toggleThumbnailList,
+                          active: _showThumbnailList,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       _buildPillButton(
                         icon: Icons.rotate_right_rounded,
                         label: '旋转',
@@ -561,28 +822,43 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
     required IconData icon,
     required String label,
     required VoidCallback? onTap,
+    bool active = false,
   }) {
     final enabled = onTap != null;
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: enabled ? 0.1 : 0.05),
+          color: active
+              ? _themeGreen.withValues(alpha: 0.22)
+              : Colors.white.withValues(alpha: enabled ? 0.1 : 0.05),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          border: Border.all(
+            color: active
+                ? _themeGreen
+                : Colors.white.withValues(alpha: 0.1),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: enabled ? Colors.white : Colors.white38, size: 16),
-            const SizedBox(width: 6),
+            Icon(
+              icon,
+              color: active
+                  ? _themeGreen
+                  : (enabled ? Colors.white : Colors.white38),
+              size: 16,
+            ),
+            const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
-                color: enabled ? Colors.white : Colors.white38,
+                color: active
+                    ? _themeGreen
+                    : (enabled ? Colors.white : Colors.white38),
                 fontSize: 13,
-                fontWeight: FontWeight.w500,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
           ],
@@ -597,7 +873,10 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
         child: SizedBox(
           width: 32,
           height: 32,
-          child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white70),
+          child: CircularProgressIndicator(
+            strokeWidth: 2.4,
+            color: Colors.white70,
+          ),
         ),
       );
     }
@@ -615,13 +894,20 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
                   shape: BoxShape.circle,
                   color: Colors.white.withValues(alpha: 0.06),
                 ),
-                child: const Icon(Icons.broken_image_rounded, size: 44, color: Colors.white54),
+                child: const Icon(
+                  Icons.broken_image_rounded,
+                  size: 44,
+                  color: Colors.white54,
+                ),
               ),
               const SizedBox(height: 22),
               Text(
                 _errorMessage!,
                 textAlign: TextAlign.center,
-                style: TextStyle(height: 1.5, color: Colors.white.withValues(alpha: 0.7)),
+                style: TextStyle(
+                  height: 1.5,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
               ),
               const SizedBox(height: 26),
               FilledButton.icon(
@@ -637,8 +923,13 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
                 style: FilledButton.styleFrom(
                   backgroundColor: _themeGreen,
                   foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 13),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 26,
+                    vertical: 13,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
                 ),
               ),
             ],
@@ -665,7 +956,8 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
       onPointerCancel: _handlePointerCancel,
       child: TweenAnimationBuilder<double>(
         tween: Tween<double>(begin: 0, end: _pullDownOffset),
-        duration: _isDraggingDown ? Duration.zero : const Duration(milliseconds: 250),
+        duration:
+            _isDraggingDown ? Duration.zero : const Duration(milliseconds: 250),
         curve: Curves.easeOutCubic,
         builder: (context, value, child) {
           // 下拉时图片渐渐缩小，更符合物理直觉
@@ -693,12 +985,17 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
               minScale: PhotoViewComputedScale.contained,
               maxScale: PhotoViewComputedScale.covered * 3,
               initialScale: PhotoViewComputedScale.contained,
-              backgroundDecoration: const BoxDecoration(color: Colors.transparent),
+              backgroundDecoration:
+                  const BoxDecoration(color: Colors.transparent),
               loadingBuilder: (context, event) => const Center(
                 child: CircularProgressIndicator(color: Colors.white70),
               ),
               errorBuilder: (context, error, stackTrace) => const Center(
-                child: Icon(Icons.error_outline, size: 48, color: Colors.white54),
+                child: Icon(
+                  Icons.error_outline,
+                  size: 48,
+                  color: Colors.white54,
+                ),
               ),
             ),
           ),
@@ -716,7 +1013,8 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
       size /= 1024;
       unitIndex++;
     }
-    final text = unitIndex == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
+    final text =
+        unitIndex == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
     return '$text ${units[unitIndex]}';
   }
 }
