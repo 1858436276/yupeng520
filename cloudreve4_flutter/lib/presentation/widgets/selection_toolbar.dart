@@ -5,6 +5,8 @@ import 'package:lucide_icons/lucide_icons.dart';
 ///
 /// 现在手机文件选择态直接复用和底部导航栏一致的布局高度与目的项排版，
 /// 让“下载 / 分享 / 删除 / 重命名 / 更多”在图标、文字、横向间距上对齐。
+///
+/// 颜色跟随 Theme.colorScheme，自动适配浅色 / 深色模式。
 class SelectionToolbar extends StatelessWidget {
   final int selectionCount;
   final int totalCount;
@@ -37,10 +39,6 @@ class SelectionToolbar extends StatelessWidget {
     this.onRename,
   });
 
-  static const Color _barBg = Color(0xFF15151F);
-  static const Color _themeGreen = Color(0xFFA8C65A);
-  static const Color _dangerRed = Color(0xFFFF6B6B);
-
   @override
   Widget build(BuildContext context) {
     return _buildMkwMobileSelectionBar(context);
@@ -60,7 +58,13 @@ class SelectionToolbar extends StatelessWidget {
   }
 
   Widget _buildMkwMobileSelectionBar(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final bottomSafePadding = _bottomSystemPadding(context);
+
+    final defaultForeground = colorScheme.onSurface.withValues(alpha: 0.88);
+    final disabledForeground = colorScheme.onSurface.withValues(alpha: 0.28);
 
     final actions = <_MkwSelectionAction>[
       _MkwSelectionAction(
@@ -76,7 +80,7 @@ class SelectionToolbar extends StatelessWidget {
       _MkwSelectionAction(
         icon: LucideIcons.trash2,
         label: '删除',
-        color: _dangerRed,
+        color: colorScheme.error,
         onTap: onDelete,
       ),
       _MkwSelectionAction(
@@ -93,14 +97,18 @@ class SelectionToolbar extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: _barBg,
+        color: colorScheme.surface,
         border: Border(
-          top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+          top: BorderSide(
+            color: colorScheme.outlineVariant.withValues(
+              alpha: isDark ? 0.22 : 0.5,
+            ),
+          ),
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
-            blurRadius: 18,
+            color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.10),
+            blurRadius: isDark ? 18 : 16,
             spreadRadius: -2,
             offset: const Offset(0, -6),
           ),
@@ -113,14 +121,14 @@ class SelectionToolbar extends StatelessWidget {
           children: actions.map((action) {
             final enabled = action.enabled;
             final color = enabled
-                ? (action.color ?? Colors.white.withValues(alpha: 0.88))
-                : Colors.white.withValues(alpha: 0.28);
+                ? (action.color ?? defaultForeground)
+                : disabledForeground;
 
             return Expanded(
               child: InkWell(
                 onTap: action.onTap,
-                splashColor: _themeGreen.withValues(alpha: 0.14),
-                highlightColor: Colors.white.withValues(alpha: 0.04),
+                splashColor: colorScheme.primary.withValues(alpha: 0.14),
+                highlightColor: colorScheme.onSurface.withValues(alpha: 0.04),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   mainAxisSize: MainAxisSize.min,
