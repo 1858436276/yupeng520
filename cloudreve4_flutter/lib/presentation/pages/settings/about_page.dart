@@ -97,12 +97,27 @@ class _SponsorConfig {
       'http://ntnt1.yupeng521.top/733/2.png';
 
   /// 已赞助名单 JSON 地址
-  /// 返回格式：{"sponsors": ["昵称1", "昵称2", ...]}
+  /// 返回格式：
+  /// {"code":0,"data":{"sponsors":["张三20元","李四","热心网友"]}}
+  /// 同时兼容：
+  /// {"sponsors":["张三20元","李四","热心网友"]}
   static const String sponsorsUrl =
       'http://ntnt1.yupeng521.top/733/1.json';
 
   /// 站点源，用于构造 Referer
   static const String siteOrigin = 'https://ntnt1.yupeng521.top';
+}
+
+// ============================================================
+// 赞助者模型
+// ============================================================
+class _Sponsor {
+  final String name;
+
+  /// 金额，0 表示未提供金额
+  final double amount;
+
+  const _Sponsor({required this.name, this.amount = 0});
 }
 
 // ============================================================
@@ -374,7 +389,7 @@ class _AboutPageState extends State<AboutPage> {
   bool _metaLoaded = false;
 
   // 赞助名单状态
-  List<String> _sponsors = const <String>[];
+  List<_Sponsor> _sponsors = const <_Sponsor>[];
   bool _sponsorsLoading = true;
   bool _sponsorsError = false;
 
@@ -426,14 +441,25 @@ class _AboutPageState extends State<AboutPage> {
       if (resp.statusCode != 200) {
         throw Exception('HTTP ${resp.statusCode}');
       }
-      final data = jsonDecode(utf8.decode(resp.bodyBytes));
-      final list = <String>[];
-      if (data is Map && data['sponsors'] is List) {
-        for (final e in data['sponsors'] as List) {
-          final name = e?.toString().trim() ?? '';
-          if (name.isNotEmpty) list.add(name);
+
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+      final list = <_Sponsor>[];
+
+      // 兼容多种返回格式：
+      // 1. {"code":0,"data":{"sponsors":[...]}}
+      // 2. {"sponsors":[...]}
+      dynamic root = decoded;
+      if (root is Map && root['data'] is Map) {
+        root = root['data'];
+      }
+
+      if (root is Map && root['sponsors'] is List) {
+        for (final e in root['sponsors'] as List) {
+          final sponsor = _parseSponsorItem(e);
+          if (sponsor != null) list.add(sponsor);
         }
       }
+
       if (!mounted) return;
       setState(() {
         _sponsors = list;
@@ -446,6 +472,56 @@ class _AboutPageState extends State<AboutPage> {
         _sponsorsLoading = false;
       });
     }
+  }
+
+  /// 解析单个赞助者
+  _Sponsor? _parseSponsorItem(dynamic e) {
+    if (e == null) return null;
+
+    // 对象格式：{name: "张三", amount: 20}
+    if (e is Map) {
+      final name = (e['name'] ??
+              e['nickname'] ??
+              e['user'] ??
+              e['username'] ??
+              '')
+          .toString()
+          .trim();
+      final amountRaw = e['amount'] ?? e['money'] ?? e['total'] ?? 0;
+      final amount = amountRaw is num
+          ? amountRaw.toDouble()
+          : double.tryParse(amountRaw.toString()) ?? 0;
+      if (name.isEmpty) return null;
+      return _Sponsor(name: name, amount: amount);
+    }
+
+    // 字符串格式："张三20元" / "李四" / "热心网友"
+    final text = e.toString().trim();
+    if (text.isEmpty) return null;
+
+    final match = RegExp(r'^(.*?)(\d+(?:\.\d+)?)\s*元$').firstMatch(text);
+    if (match != null) {
+      final name = (match.group(1) ?? '').trim();
+      final amount = double.tryParse(match.group(2) ?? '') ?? 0;
+      return _Sponsor(
+        name: name.isEmpty ? '匿名' : name,
+        amount: amount,
+      );
+    }
+
+    return _Sponsor(name: text);
+  }
+
+  /// 累计赞助金额
+  double get _sponsorTotal =>
+      _sponsors.fold<double>(0, (sum, e) => sum + e.amount);
+
+  /// 金额格式化：整数不显示小数，小数保留两位
+  String _formatAmount(double value) {
+    if (value == value.roundToDouble()) {
+      return value.toInt().toString();
+    }
+    return value.toStringAsFixed(2);
   }
 
   // ---------------- 通用工具 ----------------
@@ -1078,7 +1154,7 @@ class _AboutPageState extends State<AboutPage> {
                     ),
                     const SizedBox(height: 20),
 
-                    // 赞助名单
+                    // 赞助名单标题 + 累计金额
                     Row(
                       children: [
                         Icon(LucideIcons.users,
@@ -1089,6 +1165,17 @@ class _AboutPageState extends State<AboutPage> {
                           style: theme.textTheme.labelLarge
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
+                        const Spacer(),
+                        if (!_sponsorsLoading &&
+                            !_sponsorsError &&
+                            _sponsors.isNotEmpty)
+                          Text(
+                            '累计 ¥${_formatAmount(_sponsorTotal)} · ${_sponsors.length} 人',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.hintColor,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -1261,26 +1348,39 @@ class _AboutPageState extends State<AboutPage> {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: _sponsors
-          .map(
-            (name) => Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                name,
+      children: _sponsors.map((sponsor) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: scheme.primary.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                sponsor.name,
                 style: TextStyle(
                   fontSize: 12,
                   color: scheme.primary,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-            ),
-          )
-          .toList(),
+              if (sponsor.amount > 0) ...[
+                const SizedBox(width: 4),
+                Text(
+                  '¥${_formatAmount(sponsor.amount)}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      }).toList(),
     );
   }
 }
