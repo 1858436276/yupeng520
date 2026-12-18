@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:cloudreve4_flutter/data/models/login_config_model.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/agreement_checkbox.dart';
@@ -10,7 +9,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -24,7 +22,6 @@ import '../../../router/app_router.dart';
 import '../../../services/api_service.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/server_service.dart';
-import '../../../services/site_logo_cache_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/toast_helper.dart';
 import 'widgets/auth_server_sheets.dart';
@@ -42,10 +39,13 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
-  static const Color _bg = Color(0xFF0D0D16);
-  static const Color _cardBg = Color(0xFF15151F);
+class _LoginPageState extends State<LoginPage>
+    with SingleTickerProviderStateMixin {
+  static const Color _bg = Color(0xFF08080C);
+  static const Color _panelBg = Color(0xFF0E0E14);
+  static const Color _cardBg = Color(0xFF14141C);
   static const Color _themeGreen = Color(0xFFA8C65A);
+  static const Color _themeBlue = Color(0xFF7A7CFF);
 
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
@@ -69,9 +69,9 @@ class _LoginPageState extends State<LoginPage> {
 
   String? _siteName;
   String? _siteDescription;
-  String? _siteLogoUrl;
-  File? _siteLogoFile;
   int _siteBrandLoadId = 0;
+
+  late final AnimationController _markController;
 
   static const double _desktopDualPanelBreakpoint = 760;
   static const double _mobileQrLoginMinWidth = 1000;
@@ -90,6 +90,10 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
+    _markController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 12),
+    )..repeat();
     _loadRememberedInfo();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -104,6 +108,7 @@ class _LoginPageState extends State<LoginPage> {
     _passwordController.dispose();
     _focusNode.dispose();
     _qrPollTimer?.cancel();
+    _markController.dispose();
     super.dispose();
   }
 
@@ -152,21 +157,14 @@ class _LoginPageState extends State<LoginPage> {
         ? '小白云盘'
         : server.label.trim();
 
-    final cachedLogo = await SiteLogoCacheService.instance.getCachedFile(
-      server,
-    );
-
     if (!mounted || loadId != _siteBrandLoadId) return;
     setState(() {
       _siteName = fallbackName;
       _siteDescription = null;
-      _siteLogoUrl = null;
-      _siteLogoFile = cachedLogo;
     });
 
     String? siteName;
     String? description;
-    String? logo;
 
     try {
       await ApiService.instance.setBaseUrl(server.baseUrl);
@@ -196,25 +194,6 @@ class _LoginPageState extends State<LoginPage> {
         'site_notice',
         'notice',
       ]);
-      logo = _firstString(config, const [
-        'logo',
-        'logo_url',
-        'logoUrl',
-        'site_logo',
-        'siteLogo',
-        'app_logo',
-        'appLogo',
-        'brand_logo',
-        'brandLogo',
-        'main_logo',
-        'mainLogo',
-        'login_logo',
-        'loginLogo',
-        'auth_logo',
-        'authLogo',
-        'header_logo',
-        'headerLogo',
-      ]);
     } catch (_) {}
 
     try {
@@ -223,30 +202,13 @@ class _LoginPageState extends State<LoginPage> {
       ).timeout(const Duration(seconds: 8));
       siteName = htmlBrand.title ?? siteName;
       description = htmlBrand.description ?? description;
-      logo = htmlBrand.logoUrl ?? logo;
     } catch (_) {}
-
-    final resolvedLogo =
-        _resolveSiteAssetUrl(server.baseUrl, logo) ??
-        QrLoginService.faviconUrlFromCloudreve(server.baseUrl);
 
     if (!mounted || loadId != _siteBrandLoadId) return;
     setState(() {
       _siteName = _cleanSiteText(siteName) ?? fallbackName;
       _siteDescription = _cleanSiteText(description);
-      _siteLogoUrl = resolvedLogo;
     });
-
-    if (cachedLogo == null) {
-      final cached = await SiteLogoCacheService.instance.fetchAndCache(
-        server,
-        resolvedLogo,
-      );
-      if (!mounted || loadId != _siteBrandLoadId) return;
-      if (cached != null) {
-        setState(() => _siteLogoFile = cached);
-      }
-    }
   }
 
   String? _firstString(Map<String, dynamic> data, List<String> keys) {
@@ -284,18 +246,6 @@ class _LoginPageState extends State<LoginPage> {
     return text.isEmpty ? null : text;
   }
 
-  String? _resolveSiteAssetUrl(String baseUrl, String? value) {
-    if (value == null || value.trim().isEmpty) return null;
-    final raw = value.trim();
-    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
-
-    final site = QrLoginService.cloudreveSiteBase(baseUrl);
-    final uri = Uri.parse(site);
-    if (raw.startsWith('//')) return '${uri.scheme}:$raw';
-    if (raw.startsWith('/')) return '${uri.scheme}://${uri.authority}$raw';
-    return '${site.replaceFirst(RegExp(r'/+$'), '')}/$raw';
-  }
-
   Future<_SiteHtmlBrand> _fetchSiteHtmlBrand(String baseUrl) async {
     final site = QrLoginService.cloudreveSiteBase(baseUrl);
     final dio = Dio();
@@ -315,7 +265,6 @@ class _LoginPageState extends State<LoginPage> {
     return _SiteHtmlBrand(
       title: _extractHtmlTitle(html),
       description: _extractMetaContent(html, 'description'),
-      logoUrl: _extractLargeLogoHref(html, site),
     );
   }
 
@@ -348,95 +297,6 @@ class _LoginPageState extends State<LoginPage> {
       if (value != null && value.isNotEmpty) return value;
     }
     return null;
-  }
-
-  String? _extractLargeLogoHref(String html, String baseUrl) {
-    final metaLogo =
-        _extractMetaImageContent(html, 'og:image', baseUrl) ??
-        _extractMetaImageContent(html, 'twitter:image', baseUrl) ??
-        _extractMetaImageContent(html, 'twitter:image:src', baseUrl);
-    if (metaLogo != null) return metaLogo;
-
-    final imgPattern = RegExp(
-      r'''<img\b[^>]*>''',
-      caseSensitive: false,
-      dotAll: true,
-    );
-
-    for (final match in imgPattern.allMatches(html)) {
-      final tag = match.group(0) ?? '';
-      final marker = [
-        _extractHtmlAttribute(tag, 'id'),
-        _extractHtmlAttribute(tag, 'class'),
-        _extractHtmlAttribute(tag, 'alt'),
-        _extractHtmlAttribute(tag, 'title'),
-        _extractHtmlAttribute(tag, 'src'),
-      ].whereType<String>().join(' ').toLowerCase();
-
-      if (!marker.contains('logo') &&
-          !marker.contains('brand') &&
-          !marker.contains('site-logo') &&
-          !marker.contains('app-logo')) {
-        continue;
-      }
-
-      final src =
-          _extractHtmlAttribute(tag, 'src') ??
-          _extractHtmlAttribute(tag, 'data-src') ??
-          _extractHtmlAttribute(tag, 'data-original') ??
-          _extractHtmlAttribute(tag, 'data-lazy-src');
-      final resolved = _resolveSiteAssetUrl(baseUrl, src);
-      if (resolved != null) return resolved;
-    }
-
-    return null;
-  }
-
-  String? _extractMetaImageContent(
-    String html,
-    String property,
-    String baseUrl,
-  ) {
-    final escaped = RegExp.escape(property);
-    final patterns = [
-      RegExp(
-        '<meta[^>]+property=["\\\']$escaped["\\\'][^>]+content=["\\\']([^"\\\']+)["\\\'][^>]*>',
-        caseSensitive: false,
-        dotAll: true,
-      ),
-      RegExp(
-        '<meta[^>]+name=["\\\']$escaped["\\\'][^>]+content=["\\\']([^"\\\']+)["\\\'][^>]*>',
-        caseSensitive: false,
-        dotAll: true,
-      ),
-      RegExp(
-        '<meta[^>]+content=["\\\']([^"\\\']+)["\\\'][^>]+property=["\\\']$escaped["\\\'][^>]*>',
-        caseSensitive: false,
-        dotAll: true,
-      ),
-      RegExp(
-        '<meta[^>]+content=["\\\']([^"\\\']+)["\\\'][^>]+name=["\\\']$escaped["\\\'][^>]*>',
-        caseSensitive: false,
-        dotAll: true,
-      ),
-    ];
-
-    for (final pattern in patterns) {
-      final value = _decodeHtmlText(pattern.firstMatch(html)?.group(1));
-      final resolved = _resolveSiteAssetUrl(baseUrl, value);
-      if (resolved != null) return resolved;
-    }
-
-    return null;
-  }
-
-  String? _extractHtmlAttribute(String tag, String name) {
-    final escaped = RegExp.escape(name);
-    final pattern = RegExp(
-      '$escaped=["\\\']([^"\\\']+)["\\\']',
-      caseSensitive: false,
-    );
-    return _decodeHtmlText(pattern.firstMatch(tag)?.group(1));
   }
 
   String? _decodeHtmlText(String? value) {
@@ -761,38 +621,29 @@ class _LoginPageState extends State<LoginPage> {
       scaffoldBackgroundColor: _bg,
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.06),
-        labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
-        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.35)),
-        prefixIconColor: Colors.white.withValues(alpha: 0.55),
-        suffixIconColor: Colors.white.withValues(alpha: 0.55),
+        fillColor: Colors.white.withValues(alpha: 0.04),
+        labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.5)),
+        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.28)),
+        prefixIconColor: Colors.white.withValues(alpha: 0.4),
+        suffixIconColor: Colors.white.withValues(alpha: 0.4),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.white12),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.white12),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _themeGreen, width: 1.4),
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: _themeGreen,
-          foregroundColor: Colors.black,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _themeGreen, width: 1.5),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: _themeGreen),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Colors.white,
-          side: const BorderSide(color: Colors.white24),
+        style: TextButton.styleFrom(
+          foregroundColor: _themeGreen,
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
         ),
       ),
       checkboxTheme: CheckboxThemeData(
@@ -801,7 +652,7 @@ class _LoginPageState extends State<LoginPage> {
           if (states.contains(WidgetState.selected)) return _themeGreen;
           return Colors.transparent;
         }),
-        side: const BorderSide(color: Colors.white38, width: 1.4),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.25), width: 1.4),
       ),
       dialogTheme: const DialogThemeData(backgroundColor: _cardBg),
     );
@@ -828,105 +679,23 @@ class _LoginPageState extends State<LoginPage> {
   // ─── Desktop Dual-Panel Layout ─────────────────────────────
 
   Widget _buildDesktopLayout() {
-    final theme = Theme.of(context);
-
     return Row(
       children: [
         Expanded(
-          flex: 5,
-          child: Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xFF14142A),
-                  Color(0xFF0D0D16),
-                  Color(0xFF1B0F1E),
-                ],
-              ),
-            ),
-            child: Stack(
-              children: [
-                Positioned(
-                  left: -120,
-                  top: -100,
-                  child: Container(
-                    width: 380,
-                    height: 380,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          _themeGreen.withValues(alpha: 0.22),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: -120,
-                  bottom: -120,
-                  child: Container(
-                    width: 380,
-                    height: 380,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          const Color(0xFF7A7CFF).withValues(alpha: 0.2),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 48),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildLogo(size: 120),
-                        const SizedBox(height: 24),
-                        Text(
-                          _siteName ?? '小白云盘',
-                          style: theme.textTheme.headlineLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        if (_siteDescription != null &&
-                            _siteDescription!.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            _siteDescription!,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.6),
-                            ),
-                            textAlign: TextAlign.center,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          flex: 11,
+          child: _buildBrandPanel(),
         ),
         Expanded(
-          flex: 5,
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(32),
-              child: DesktopConstrained(
-                maxContentWidth: 440,
-                child: _buildLoginFormCard(),
+          flex: 9,
+          child: Container(
+            color: _panelBg,
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(48),
+                child: DesktopConstrained(
+                  maxContentWidth: 440,
+                  child: _buildAuthCard(),
+                ),
               ),
             ),
           ),
@@ -938,35 +707,184 @@ class _LoginPageState extends State<LoginPage> {
   // ─── Mobile Layout ─────────────────────────────────────────
 
   Widget _buildMobileLayout() {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: DesktopConstrained(
-          maxContentWidth: 480,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: _buildLogo()),
-              const SizedBox(height: 32),
-              _buildLoginFormCard(),
-            ],
+    return Container(
+      color: _panelBg,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: DesktopConstrained(
+            maxContentWidth: 440,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildBrandMark(96),
+                const SizedBox(height: 24),
+                _buildBrandHeader(),
+                const SizedBox(height: 28),
+                _buildAuthCard(),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  // ─── Login Form Card ───────────────────────────────────────
+  // ─── Brand Panel ───────────────────────────────────────────
 
-  Widget _buildLoginFormCard() {
+  Widget _buildBrandPanel() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF101018),
+                Color(0xFF08080C),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          left: -180,
+          top: -180,
+          child: Container(
+            width: 560,
+            height: 560,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  _themeGreen.withValues(alpha: 0.10),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: -140,
+          bottom: -140,
+          child: Container(
+            width: 460,
+            height: 460,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  _themeBlue.withValues(alpha: 0.07),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 48),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildBrandMark(148),
+                const SizedBox(height: 32),
+                _buildBrandHeader(),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBrandMark(double size) {
+    return AnimatedBuilder(
+      animation: _markController,
+      builder: (context, _) {
+        return CustomPaint(
+          size: Size(size, size),
+          painter: _BrandMarkPainter(animation: _markController.value),
+        );
+      },
+    );
+  }
+
+  Widget _buildBrandHeader() {
+    final theme = Theme.of(context);
+    final siteName = _siteName ?? '小白云盘';
+    final siteDescription = _siteDescription;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Text(
+            siteName,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontSize: 34,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              letterSpacing: -0.5,
+              height: 1.15,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          width: 40,
+          height: 2,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [_themeGreen, _themeBlue],
+            ),
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+        if (siteDescription != null && siteDescription.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Text(
+              siteDescription!,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 15,
+                color: Colors.white.withValues(alpha: 0.5),
+                height: 1.65,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ─── Auth Card ─────────────────────────────────────────────
+
+  Widget _buildAuthCard() {
     return Container(
+      padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
         color: _cardBg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white12),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 48,
+            offset: const Offset(0, 24),
+          ),
+        ],
       ),
-      padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -975,11 +893,11 @@ class _LoginPageState extends State<LoginPage> {
               onTap: _showServerSelector,
               onManage: _showServerManagement,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
           ],
           if (_showQrLogin) ...[
             _buildLoginModeToggle(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
           ],
           if (!_showQrLogin || _loginMode == _LoginMode.password)
             _buildPasswordPanel()
@@ -1000,13 +918,11 @@ class _LoginPageState extends State<LoginPage> {
   // ─── Login Mode Toggle ─────────────────────────────────────
 
   Widget _buildLoginModeToggle() {
-    final theme = Theme.of(context);
-
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
+        color: Colors.white.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
       ),
       child: Row(
         children: [
@@ -1045,8 +961,6 @@ class _LoginPageState extends State<LoginPage> {
     required bool selected,
     required VoidCallback onTap,
   }) {
-    final theme = Theme.of(context);
-
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -1063,10 +977,10 @@ class _LoginPageState extends State<LoginPage> {
           children: [
             Icon(
               icon,
-              size: 16,
+              size: 15,
               color: selected
                   ? Colors.black
-                  : Colors.white.withValues(alpha: 0.65),
+                  : Colors.white.withValues(alpha: 0.55),
             ),
             const SizedBox(width: 6),
             Text(
@@ -1076,7 +990,7 @@ class _LoginPageState extends State<LoginPage> {
                 fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                 color: selected
                     ? Colors.black
-                    : Colors.white.withValues(alpha: 0.65),
+                    : Colors.white.withValues(alpha: 0.55),
               ),
             ),
           ],
@@ -1095,75 +1009,91 @@ class _LoginPageState extends State<LoginPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(
+            '欢迎回来',
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              letterSpacing: -0.3,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '登录后继续管理你的云端文件。',
+            style: TextStyle(
+              fontSize: 13,
+              color: Colors.white.withValues(alpha: 0.5),
+            ),
+          ),
+          const SizedBox(height: 24),
           TextFormField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             validator: StringValidator.validateEmail,
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(color: Colors.white, fontSize: 15),
             decoration: const InputDecoration(
               labelText: '邮箱',
               hintText: '请输入邮箱地址',
-              prefixIcon: Icon(LucideIcons.mail),
+              prefixIcon: Icon(LucideIcons.mail, size: 18),
             ),
             onFieldSubmitted: (_) => _focusNode.requestFocus(),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           TextFormField(
             controller: _passwordController,
             focusNode: _focusNode,
             obscureText: _obscurePassword,
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(color: Colors.white, fontSize: 15),
             validator: StringValidator.validatePassword,
             decoration: InputDecoration(
               labelText: '密码',
               hintText: '请输入密码',
-              prefixIcon: const Icon(LucideIcons.lock),
+              prefixIcon: const Icon(LucideIcons.lock, size: 18),
               suffixIcon: IconButton(
                 icon: Icon(
                   _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
-                  size: 20,
+                  size: 18,
                 ),
-                onPressed: () {
-                  setState(() {
-                    _obscurePassword = !_obscurePassword;
-                  });
-                },
+                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
               ),
             ),
             onFieldSubmitted: (_) => _login(),
           ),
           if (_showCaptcha) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             captcha.buildCaptchaInput(context),
           ],
-          const SizedBox(height: 12),
-          InkWell(
-            onTap: () => setState(() => _rememberMe = !_rememberMe),
-            borderRadius: BorderRadius.circular(8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Checkbox(
-                    value: _rememberMe,
-                    onChanged: (v) => setState(() => _rememberMe = v ?? false),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              InkWell(
+                onTap: () => setState(() => _rememberMe = !_rememberMe),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: Checkbox(
+                          value: _rememberMe,
+                          onChanged: (v) => setState(() => _rememberMe = v ?? false),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '记住我',
+                        style: TextStyle(color: Colors.white70, fontSize: 13),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                const Text(
-                  '记住我',
-                  style: TextStyle(color: Colors.white70),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
+              ),
+              const Spacer(),
               TextButton(
                 onPressed: () {
                   Navigator.of(context).push(
@@ -1175,38 +1105,27 @@ class _LoginPageState extends State<LoginPage> {
                 },
                 child: const Text('忘记密码？'),
               ),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          RegisterPage(loginConfig: _loginConfig),
-                    ),
-                  );
-                },
-                child: const Text('注册账号'),
-              ),
             ],
           ),
-          const SizedBox(height: 16),
-          FilledButton(
+          const SizedBox(height: 6),
+          _buildGradientButton(
+            label: '登录',
+            loading: _isLoading,
             onPressed: _isLoading ? null : _login,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(double.infinity, 48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) =>
+                        RegisterPage(loginConfig: _loginConfig),
+                  ),
+                );
+              },
+              child: const Text('没有账号？立即注册'),
             ),
-            child: _isLoading
-                ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.black,
-                    ),
-                  )
-                : const Text('登录'),
           ),
         ],
       ),
@@ -1220,49 +1139,58 @@ class _LoginPageState extends State<LoginPage> {
 
     if (_isQrLoading) {
       return const SizedBox(
-        height: 280,
+        height: 300,
         child: Center(child: CircularProgressIndicator()),
       );
     }
 
     if (_qrError != null && _qrSession == null) {
       return SizedBox(
-        height: 280,
+        height: 300,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                LucideIcons.wifiOff,
-                size: 40,
-                color: theme.colorScheme.error,
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.error.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  LucideIcons.wifiOff,
+                  size: 24,
+                  color: theme.colorScheme.error,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(
                   _qrError!,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.error,
+                    fontSize: 13,
                   ),
                   textAlign: TextAlign.center,
                 ),
               ),
               if (_qrRelayUnavailable) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Text.rich(
                     TextSpan(
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.6),
+                        color: Colors.white.withValues(alpha: 0.5),
                         height: 1.4,
                       ),
                       children: [
                         const TextSpan(text: '插件来自 @mkw3627-ui 部署方案，'),
                         TextSpan(
                           text: '点击浏览器访问',
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: _themeGreen,
                             decoration: TextDecoration.underline,
                             decorationColor: _themeGreen,
@@ -1277,10 +1205,11 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
-              FilledButton.tonal(
+              const SizedBox(height: 20),
+              _buildGradientButton(
+                label: '重试',
+                icon: LucideIcons.refreshCw,
                 onPressed: _startQrLogin,
-                child: const Text('重试'),
               ),
             ],
           ),
@@ -1290,27 +1219,36 @@ class _LoginPageState extends State<LoginPage> {
 
     if (_qrSession == null) {
       return SizedBox(
-        height: 280,
+        height: 300,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                LucideIcons.qrCode,
-                size: 40,
-                color: Colors.white.withValues(alpha: 0.65),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '点击获取二维码',
-                style: theme.textTheme.bodyMedium?.copyWith(
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.05),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  LucideIcons.qrCode,
+                  size: 26,
                   color: Colors.white.withValues(alpha: 0.6),
                 ),
               ),
               const SizedBox(height: 16),
-              FilledButton.tonal(
+              Text(
+                '点击获取二维码',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 20),
+              _buildGradientButton(
+                label: '获取二维码',
                 onPressed: _startQrLogin,
-                child: const Text('获取二维码'),
               ),
             ],
           ),
@@ -1323,18 +1261,21 @@ class _LoginPageState extends State<LoginPage> {
 
     return Column(
       children: [
-        const SizedBox(height: 8),
         Stack(
           alignment: Alignment.center,
           children: [
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: _themeGreen.withValues(alpha: 0.35),
-                ),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: _themeGreen.withValues(alpha: 0.15),
+                    blurRadius: 40,
+                    spreadRadius: -4,
+                  ),
+                ],
               ),
               child: QrImageView(
                 data: _qrSession!.qrPayload,
@@ -1345,11 +1286,11 @@ class _LoginPageState extends State<LoginPage> {
             ),
             if (isExpired)
               Container(
-                width: 224,
-                height: 224,
+                width: 228,
+                height: 228,
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1357,24 +1298,24 @@ class _LoginPageState extends State<LoginPage> {
                   children: [
                     Icon(
                       LucideIcons.refreshCw,
-                      size: 32,
+                      size: 30,
                       color: Colors.white,
                     ),
                     SizedBox(height: 8),
                     Text(
                       '二维码已过期',
-                      style: TextStyle(color: Colors.white, fontSize: 14),
+                      style: TextStyle(color: Colors.white, fontSize: 13),
                     ),
                   ],
                 ),
               ),
             if (isAuthorized)
               Container(
-                width: 224,
-                height: 224,
+                width: 228,
+                height: 228,
                 decoration: BoxDecoration(
-                  color: _themeGreen.withValues(alpha: 0.9),
-                  borderRadius: BorderRadius.circular(12),
+                  color: _themeGreen.withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1382,13 +1323,17 @@ class _LoginPageState extends State<LoginPage> {
                   children: [
                     Icon(
                       LucideIcons.check,
-                      size: 40,
+                      size: 36,
                       color: Colors.black,
                     ),
                     SizedBox(height: 8),
                     Text(
-                      '扫码成功，正在登录...',
-                      style: TextStyle(color: Colors.black, fontSize: 14),
+                      '扫码成功',
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
@@ -1400,139 +1345,251 @@ class _LoginPageState extends State<LoginPage> {
           isExpired
               ? '二维码已过期'
               : isAuthorized
-              ? '扫码成功'
+              ? '正在登录...'
               : '请使用手机 App 扫描二维码登录',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: isExpired
                 ? theme.colorScheme.error
                 : isAuthorized
                 ? _themeGreen
-                : Colors.white.withValues(alpha: 0.6),
+                : Colors.white.withValues(alpha: 0.55),
+            fontSize: 13,
           ),
         ),
         if (isExpired) ...[
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
+          const SizedBox(height: 16),
+          _buildSecondaryButton(
+            label: '刷新二维码',
+            icon: LucideIcons.refreshCw,
             onPressed: _startQrLogin,
-            icon: const Icon(LucideIcons.refreshCw, size: 16),
-            label: const Text('刷新二维码'),
           ),
         ],
-        const SizedBox(height: 8),
       ],
     );
   }
 
-  // ─── Logo ──────────────────────────────────────────────────
+  // ─── Buttons ───────────────────────────────────────────────
 
-  Widget _buildLogo({double size = 96}) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final logoWidth = screenWidth * 0.72 > 280.0 ? 280.0 : screenWidth * 0.72;
-    const logoHeight = 126.0;
-
-    Widget logoChild;
-    if (_siteLogoFile != null && _siteLogoFile!.existsSync()) {
-      logoChild = Image.file(
-        _siteLogoFile!,
-        width: logoWidth,
-        height: logoHeight,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => _buildAppLogo(size),
-      );
-    } else {
-      final server = ServerService.instance.currentServer;
-      final faviconUrl =
-          _siteLogoUrl ??
-          (server == null
-              ? null
-              : QrLoginService.faviconUrlFromCloudreve(server.baseUrl));
-
-      if (faviconUrl != null) {
-        logoChild = Image.network(
-          faviconUrl,
-          width: logoWidth,
-          height: logoHeight,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => _buildAppLogo(size),
-        );
-      } else {
-        logoChild = _buildAppLogo(size);
-      }
-    }
-
-    return GestureDetector(
-      onTap: _showLogoRefreshDialog,
-      child: SizedBox(
-        width: logoWidth,
-        height: logoHeight,
-        child: Center(child: logoChild),
+  Widget _buildGradientButton({
+    required String label,
+    required VoidCallback? onPressed,
+    bool loading = false,
+    IconData? icon,
+  }) {
+    final enabled = onPressed != null && !loading;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      height: 48,
+      decoration: BoxDecoration(
+        gradient: enabled
+            ? const LinearGradient(
+                colors: [_themeGreen, Color(0xFF8FB84D)],
+              )
+            : null,
+        color: enabled ? null : Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: enabled
+            ? [
+                BoxShadow(
+                  color: _themeGreen.withValues(alpha: 0.28),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(12),
+          child: Center(
+            child: loading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.black,
+                    ),
+                  )
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (icon != null) ...[
+                        Icon(
+                          icon,
+                          size: 17,
+                          color: enabled ? Colors.black : Colors.white38,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: enabled ? Colors.black : Colors.white38,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
       ),
     );
   }
 
-  Future<void> _showLogoRefreshDialog() async {
-    final server = ServerService.instance.currentServer;
-    if (server == null) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: const Text('刷新站点 Logo'),
-          content: const Text('站点更换了新 Logo？点击刷新将重新拉取并更新本地缓存。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
+  Widget _buildSecondaryButton({
+    required String label,
+    required VoidCallback? onPressed,
+    IconData? icon,
+  }) {
+    final enabled = onPressed != null;
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: 16,
+                    color: enabled
+                        ? Colors.white.withValues(alpha: 0.8)
+                        : Colors.white38,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: enabled
+                        ? Colors.white.withValues(alpha: 0.85)
+                        : Colors.white38,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
             ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('刷新'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirmed == true) {
-      await _refreshSiteLogo();
-    }
-  }
-
-  Future<void> _refreshSiteLogo() async {
-    final server = ServerService.instance.currentServer;
-    if (server == null) return;
-
-    await SiteLogoCacheService.instance.evict(server);
-    if (mounted) setState(() => _siteLogoFile = null);
-    await _loadSiteBrand();
-  }
-
-  Widget _buildAppLogo(double size) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final logoWidth = screenWidth * 0.72 > 280.0 ? 280.0 : screenWidth * 0.72;
-
-    return SizedBox(
-      width: logoWidth,
-      height: 126,
-      child: Center(
-        child: Image.asset(
-          'assets/images/app_logo.png',
-          width: size,
-          height: size,
-          fit: BoxFit.contain,
+          ),
         ),
       ),
     );
   }
 }
 
+// ═══════════════ Brand Mark Painter ═══════════════
+
+class _BrandMarkPainter extends CustomPainter {
+  final double animation;
+
+  const _BrandMarkPainter({required this.animation});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width * 0.42;
+
+    // 外光晕
+    canvas.drawCircle(
+      center,
+      radius * 1.8,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFA8C65A).withValues(alpha: 0.22),
+            const Color(0xFF7A7CFF).withValues(alpha: 0.08),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.45, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: radius * 1.8)),
+    );
+
+    // 外环
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.10),
+    );
+
+    // 内环
+    canvas.drawCircle(
+      center,
+      radius * 0.68,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.06),
+    );
+
+    // 中心渐变圆
+    canvas.drawCircle(
+      center,
+      radius * 0.36,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFA8C65A), Color(0xFF7A7CFF)],
+        ).createShader(Rect.fromCircle(center: center, radius: radius * 0.36)),
+    );
+
+    // 中心高光
+    canvas.drawCircle(
+      Offset(center.dx - radius * 0.10, center.dy - radius * 0.10),
+      radius * 0.10,
+      Paint()..color = Colors.white.withValues(alpha: 0.35),
+    );
+
+    // 旋转轨道点
+    final angle = animation * 2 * math.pi;
+    final orbitPos = Offset(
+      center.dx + math.cos(angle) * radius,
+      center.dy + math.sin(angle) * radius,
+    );
+
+    // 轨道点光晕
+    canvas.drawCircle(
+      orbitPos,
+      8,
+      Paint()
+        ..color = const Color(0xFFA8C65A).withValues(alpha: 0.45)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
+
+    // 轨道点
+    canvas.drawCircle(orbitPos, 3, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant _BrandMarkPainter oldDelegate) =>
+      oldDelegate.animation != animation;
+}
+
+// ═══════════════ Helpers ═══════════════
+
 class _SiteHtmlBrand {
   final String? title;
   final String? description;
-  final String? logoUrl;
 
-  const _SiteHtmlBrand({this.title, this.description, this.logoUrl});
+  const _SiteHtmlBrand({this.title, this.description});
 }
 
 class _ServerSelector extends StatelessWidget {
@@ -1545,60 +1602,72 @@ class _ServerSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final currentServer = ServerService.instance.currentServer;
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white12),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              LucideIcons.server,
-              size: 20,
-              color: Colors.white.withValues(alpha: 0.65),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    currentServer?.label ?? '选择服务器',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
-                    ),
-                  ),
-                  if (currentServer != null) ...[
-                    const SizedBox(height: 2),
+    return Material(
+      color: Colors.white.withValues(alpha: 0.04),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  LucideIcons.server,
+                  size: 17,
+                  color: Colors.white.withValues(alpha: 0.6),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      currentServer.baseUrl,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.white.withValues(alpha: 0.5),
+                      currentServer?.label ?? '选择服务器',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (currentServer != null) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        currentServer.baseUrl,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Colors.white.withValues(alpha: 0.45),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            IconButton(
-              icon: Icon(
-                LucideIcons.pencil,
-                size: 20,
-                color: Colors.white.withValues(alpha: 0.65),
+              Icon(
+                LucideIcons.chevronDown,
+                size: 16,
+                color: Colors.white.withValues(alpha: 0.45),
               ),
-              onPressed: onManage,
-              tooltip: '管理服务器',
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
