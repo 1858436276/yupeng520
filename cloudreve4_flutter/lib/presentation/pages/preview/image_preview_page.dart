@@ -54,6 +54,9 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   late final List<FileModel> _images;
   late int _index;
 
+  /// 用于点击当前缩略图时强制重建 PhotoView 重置缩放的计数器
+  int _photoResetKey = 0;
+
   bool _saving = false;
   bool _sharing = false;
 
@@ -227,12 +230,14 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
   void _jumpTo(int index) {
     if (index < 0 || index >= _images.length) return;
     _zoomController.stop();
-    _photoController.scale = 1.0;
 
+    final same = index == _index;
     final targetFile = _images[index];
     final cachedUrl = _thumbUrls[targetFile.relativePath];
 
     setState(() {
+      // 点击当前图片也重置缩放
+      if (same) _photoResetKey++;
       _index = index;
       _quarterTurns = 0;
       _isLoading = cachedUrl == null;
@@ -977,6 +982,11 @@ class _ImagePreviewPageState extends State<ImagePreviewPage>
           child: RotatedBox(
             quarterTurns: _quarterTurns,
             child: PhotoView(
+              // 关键：key 随图片切换/重置计数变化，强制重建 State，
+              // 使 PhotoView 重新应用 initialScale（contained），缩放自动复位
+              key: ValueKey(
+                '${_index}_${_photoResetKey}_${_currentFile.relativePath}',
+              ),
               controller: _photoController,
               imageProvider: CachedNetworkImageProvider(
                 _imageUrl!,
