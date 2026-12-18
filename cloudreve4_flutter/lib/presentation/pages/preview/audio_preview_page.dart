@@ -1262,65 +1262,75 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF1E1E1E),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '播放列表 (${_currentIndex + 1}/${playlist.length})',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-            ),
-            const Divider(height: 1, color: Colors.white12),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.55,
-              ),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: playlist.length,
-                itemBuilder: (context, i) {
-                  final file = playlist[i];
-                  final selected = i == _currentIndex;
-                  return ListTile(
-                    leading: Icon(
-                      selected
-                          ? Icons.play_circle_fill
-                          : Icons.play_circle_outline,
-                      color: selected ? _themeGreen : Colors.white54,
-                    ),
-                    title: Text(
-                      file.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: selected ? _themeGreen : Colors.white70,
-                        fontWeight:
-                            selected ? FontWeight.bold : FontWeight.normal,
-                        fontSize: 14,
+      builder: (ctx) {
+        final maxListHeight = MediaQuery.of(ctx).size.height * 0.6;
+
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '播放列表 (${_currentIndex + 1}/${playlist.length})',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
                       ),
-                    ),
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      _handlePlayPlaylist(i);
-                    },
-                  );
-                },
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+              const Divider(height: 1, color: Colors.white12),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: maxListHeight,
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.only(top: 6, bottom: 88),
+                    itemCount: playlist.length,
+                    itemBuilder: (context, i) {
+                      final file = playlist[i];
+                      final selected = i == _currentIndex;
+                      return ListTile(
+                        leading: Icon(
+                          selected
+                              ? Icons.play_circle_fill
+                              : Icons.play_circle_outline,
+                          color: selected ? _themeGreen : Colors.white54,
+                        ),
+                        title: Text(
+                          file.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: selected ? _themeGreen : Colors.white70,
+                            fontWeight: selected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                            fontSize: 14,
+                          ),
+                        ),
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          _handlePlayPlaylist(i);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
