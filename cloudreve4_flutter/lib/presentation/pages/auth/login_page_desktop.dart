@@ -1,4 +1,4 @@
-import 'dart:async';
+iimport 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -889,7 +889,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             .toDouble();
         final markSize = (compact ? 108.0 : 148.0) * brandScale;
         final titleSize = (compact ? 30.0 : 40.0) * brandScale;
-        final bodySize = 15.0 * brandScale;
+        final bodySize = 13.0 * brandScale;
 
         final brandContent = SizedBox(
           width: (compact ? 420.0 : 520.0) * brandScale,
@@ -898,7 +898,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _buildBrandMark(markSize),
-              SizedBox(height: (compact ? 26.0 : 34.0) * brandScale),
+              SizedBox(height: (compact ? 22.0 : 30.0) * brandScale),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: 460.0 * brandScale),
                 child: Text(
@@ -912,33 +912,24 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                     color: Colors.white,
                     letterSpacing: -0.5,
                     height: 1.15,
+                    shadows: [
+                      Shadow(
+                        color: _themeGreen.withValues(alpha: 0.22),
+                        blurRadius: 18 * brandScale,
+                      ),
+                    ],
                   ),
                 ),
               ),
-              SizedBox(height: 16.0 * brandScale),
-              Container(
-                width: 40.0 * brandScale,
-                height: 2.0,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [_themeGreen, _themeBlue],
-                  ),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
+              SizedBox(height: 12.0 * brandScale),
+              _buildAnimatedDivider(brandScale),
               SizedBox(height: 16.0 * brandScale),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: 420.0 * brandScale),
-                child: Text(
+                child: _buildSiteAnnouncement(
                   siteDescription,
-                  textAlign: TextAlign.center,
-                  maxLines: compact ? 3 : 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontSize: bodySize.clamp(12.0, 15.0),
-                    color: Colors.white.withValues(alpha: 0.5),
-                    height: 1.65,
-                  ),
+                  scale: brandScale.clamp(0.84, 1.0),
+                  maxLines: compact ? 4 : 4,
                 ),
               ),
             ],
@@ -952,7 +943,6 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // 基础深色背景
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -965,7 +955,6 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                     ),
                   ),
                 ),
-                // 左上角微妙绿色光晕
                 Positioned(
                   left: -180,
                   top: -180,
@@ -983,7 +972,6 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                     ),
                   ),
                 ),
-                // 右下角微妙紫色光晕
                 Positioned(
                   right: -140,
                   bottom: -140,
@@ -1029,6 +1017,179 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
         return CustomPaint(
           size: Size(size, size),
           painter: _BrandMarkPainter(animation: _markController.value),
+        );
+      },
+    );
+  }
+
+  Widget _buildAnimatedDivider(double scale) {
+    return AnimatedBuilder(
+      animation: _markController,
+      builder: (context, _) {
+        final progress = (_markController.value * 2) % 1.0;
+        return Container(
+          width: 76.0 * scale,
+          height: 3.0,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            color: Colors.white.withValues(alpha: 0.05),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.06),
+              width: 0.8,
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: Align(
+              alignment: Alignment(-1.0 + progress * 2.0, 0),
+              child: Container(
+                width: 38.0 * scale,
+                height: 3.0,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: const LinearGradient(
+                    colors: [_themeGreen, _themeBlue],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: _themeGreen.withValues(alpha: 0.65),
+                      blurRadius: 8,
+                      spreadRadius: 0.5,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSiteAnnouncement(
+    String text, {
+    double scale = 1.0,
+    int maxLines = 4,
+  }) {
+    return AnimatedBuilder(
+      animation: _markController,
+      builder: (context, _) {
+        final phase = _markController.value;
+        final pulse = 0.5 + 0.5 * math.sin(phase * 2 * math.pi * 2);
+        final shimmerPos = (phase * 2) % 1.0;
+
+        return Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16 * scale),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: 0.055),
+                Colors.white.withValues(alpha: 0.02),
+              ],
+            ),
+            border: Border.all(
+              color: _themeGreen.withValues(alpha: 0.14 + 0.10 * pulse),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: _themeGreen.withValues(alpha: 0.05 + 0.04 * pulse),
+                blurRadius: 18 * scale,
+                spreadRadius: -4,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16 * scale),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: FractionallySizedBox(
+                      alignment: Alignment(-1.6 + shimmerPos * 3.2, 0),
+                      widthFactor: 0.45,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.transparent,
+                              Colors.white.withValues(alpha: 0.065),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 14 * scale,
+                    vertical: 12 * scale,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7 * scale,
+                            height: 7 * scale,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _themeGreen,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: _themeGreen.withValues(
+                                    alpha: 0.45 + 0.35 * pulse,
+                                  ),
+                                  blurRadius: 8 * scale,
+                                  spreadRadius: 1.5 * pulse,
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(width: 6 * scale),
+                          Icon(
+                            LucideIcons.megaphone,
+                            size: 13 * scale,
+                            color: _themeGreen.withValues(alpha: 0.92),
+                          ),
+                          SizedBox(width: 5 * scale),
+                          Text(
+                            '站点公告',
+                            style: TextStyle(
+                              fontSize: 11.5 * scale,
+                              fontWeight: FontWeight.w600,
+                              color: _themeGreen,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 8 * scale),
+                      Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        maxLines: maxLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13 * scale,
+                          color: Colors.white.withValues(alpha: 0.74),
+                          height: 1.55,
+                          letterSpacing: 0.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
@@ -1965,80 +2126,201 @@ class _BrandMarkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width * 0.42;
+    final maxRadius = size.shortestSide / 2;
+    final pulse = 0.5 + 0.5 * math.sin(animation * 2 * math.pi * 2);
+    final baseRadius = maxRadius * 0.72;
 
-    // 外光晕
+    // 1. 柔和环境光晕
     canvas.drawCircle(
       center,
-      radius * 1.8,
+      maxRadius,
       Paint()
         ..shader = RadialGradient(
           colors: [
-            const Color(0xFFA8C65A).withValues(alpha: 0.22),
+            const Color(0xFFA8C65A).withValues(alpha: 0.16 + 0.06 * pulse),
             const Color(0xFF7A7CFF).withValues(alpha: 0.08),
             Colors.transparent,
           ],
-          stops: const [0.0, 0.45, 1.0],
-        ).createShader(Rect.fromCircle(center: center, radius: radius * 1.8)),
+          stops: const [0.0, 0.48, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: maxRadius)),
     );
 
-    // 外环
+    // 2. 外层基础环
     canvas.drawCircle(
       center,
-      radius,
+      baseRadius,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
+        ..strokeWidth = 1.1
+        ..color = Colors.white.withValues(alpha: 0.09),
+    );
+
+    // 3. 外层旋转流光弧
+    final outerRect = Rect.fromCircle(center: center, radius: baseRadius);
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(animation * 2 * math.pi);
+    canvas.translate(-center.dx, -center.dy);
+    canvas.drawArc(
+      outerRect,
+      -math.pi * 0.15,
+      math.pi * 0.62,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..shader = const SweepGradient(
+          colors: [
+            Colors.transparent,
+            Color(0xFFA8C65A),
+            Color(0xFF7A7CFF),
+            Colors.transparent,
+          ],
+          stops: [0.0, 0.35, 0.65, 1.0],
+        ).createShader(outerRect),
+    );
+    canvas.restore();
+
+    // 4. 内层虚线环
+    final innerRadius = baseRadius * 0.68;
+    _drawDashedCircle(
+      canvas,
+      center,
+      innerRadius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
         ..color = Colors.white.withValues(alpha: 0.10),
+      dashCount: 24,
+      rotation: -animation * 2 * math.pi * 0.5,
     );
 
-    // 内环
-    canvas.drawCircle(
-      center,
-      radius * 0.68,
+    // 5. 反向内层微光弧
+    final innerRect = Rect.fromCircle(center: center, radius: innerRadius);
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(-animation * 2 * math.pi * 1.2);
+    canvas.translate(-center.dx, -center.dy);
+    canvas.drawArc(
+      innerRect,
+      0,
+      math.pi * 0.42,
+      false,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = Colors.white.withValues(alpha: 0.06),
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..shader = const SweepGradient(
+          colors: [
+            Colors.transparent,
+            Color(0xFF7A7CFF),
+            Color(0xFFA8C65A),
+            Colors.transparent,
+          ],
+        ).createShader(innerRect),
     );
+    canvas.restore();
 
-    // 中心渐变圆
+    // 6. 中心核心球体光晕
+    final coreRadius = baseRadius * 0.36;
     canvas.drawCircle(
       center,
-      radius * 0.36,
+      coreRadius * 1.45,
+      Paint()
+        ..color = const Color(0xFFA8C65A).withValues(alpha: 0.14 + 0.06 * pulse)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
+    );
+
+    // 7. 中心渐变球体
+    final coreRect = Rect.fromCircle(center: center, radius: coreRadius);
+    canvas.drawCircle(
+      center,
+      coreRadius,
       Paint()
         ..shader = const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFFA8C65A), Color(0xFF7A7CFF)],
-        ).createShader(Rect.fromCircle(center: center, radius: radius * 0.36)),
+          colors: [
+            Color(0xFFC6E078),
+            Color(0xFFA8C65A),
+            Color(0xFF7A7CFF),
+          ],
+          stops: [0.0, 0.5, 1.0],
+        ).createShader(coreRect),
     );
 
-    // 中心高光
+    // 8. 球体顶部柔和高光
+    canvas.save();
+    canvas.clipPath(Path()..addOval(coreRect));
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(
+          center.dx - coreRadius * 0.26,
+          center.dy - coreRadius * 0.32,
+        ),
+        width: coreRadius * 0.72,
+        height: coreRadius * 0.42,
+      ),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.42)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    canvas.restore();
+
+    // 9. 双轨道粒子与光晕
+    final angle1 = animation * 2 * math.pi;
+    final orbit1 = Offset(
+      center.dx + math.cos(angle1) * baseRadius,
+      center.dy + math.sin(angle1) * baseRadius,
+    );
     canvas.drawCircle(
-      Offset(center.dx - radius * 0.10, center.dy - radius * 0.10),
-      radius * 0.10,
-      Paint()..color = Colors.white.withValues(alpha: 0.35),
-    );
-
-    // 旋转轨道点
-    final angle = animation * 2 * math.pi;
-    final orbitPos = Offset(
-      center.dx + math.cos(angle) * radius,
-      center.dy + math.sin(angle) * radius,
-    );
-
-    // 轨道点光晕
-    canvas.drawCircle(
-      orbitPos,
-      8,
+      orbit1,
+      baseRadius * 0.10,
       Paint()
         ..color = const Color(0xFFA8C65A).withValues(alpha: 0.45)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+    canvas.drawCircle(
+      orbit1,
+      baseRadius * 0.045,
+      Paint()..color = Colors.white,
     );
 
-    // 轨道点
-    canvas.drawCircle(orbitPos, 3, Paint()..color = Colors.white);
+    final angle2 = -animation * 2 * math.pi + math.pi * 0.8;
+    final orbit2 = Offset(
+      center.dx + math.cos(angle2) * innerRadius,
+      center.dy + math.sin(angle2) * innerRadius,
+    );
+    canvas.drawCircle(
+      orbit2,
+      baseRadius * 0.075,
+      Paint()
+        ..color = const Color(0xFF7A7CFF).withValues(alpha: 0.5)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
+    canvas.drawCircle(
+      orbit2,
+      baseRadius * 0.035,
+      Paint()..color = Colors.white.withValues(alpha: 0.92),
+    );
+  }
+
+  void _drawDashedCircle(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    Paint paint, {
+    required int dashCount,
+    double rotation = 0,
+  }) {
+    final step = (2 * math.pi) / dashCount;
+    final dashSweep = step * 0.45;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    for (var i = 0; i < dashCount; i++) {
+      final start = rotation + i * step;
+      canvas.drawArc(rect, start, dashSweep, false, paint);
+    }
   }
 
   @override
