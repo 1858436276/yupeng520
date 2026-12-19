@@ -6,16 +6,17 @@ import 'dart:ui' as ui;
 
 import 'package:cloudreve4_flutter/data/models/login_config_model.dart';
 import 'package:cloudreve4_flutter/main.dart' show isOnLoginPage;
+import 'package:cloudreve4_flutter/mkw_packager/generated/qr_login_config.dart';
 import 'package:cloudreve4_flutter/presentation/widgets/agreement_checkbox.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:cloudreve4_flutter/services/captcha_service.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../../config/brand_config.dart';
 import '../../../core/exceptions/app_exception.dart';
@@ -30,8 +31,6 @@ import '../../widgets/toast_helper.dart';
 import 'widgets/auth_server_sheets.dart';
 import 'widgets/login_error_parser.dart';
 import 'widgets/two_factor_dialog.dart';
-
-import 'package:cloudreve4_flutter/mkw_packager/generated/qr_login_config.dart';
 
 class LoginDesktopPage extends StatefulWidget {
   final bool showBackButton;
@@ -714,7 +713,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     }
   }
 
-  ThemeData _buildDarkTheme() {
+  ThemeData _buildDarkTheme({bool compact = false}) {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
@@ -736,7 +735,10 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
         hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.28)),
         prefixIconColor: Colors.white.withValues(alpha: 0.4),
         suffixIconColor: Colors.white.withValues(alpha: 0.4),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: compact ? 13 : 16,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
@@ -768,9 +770,14 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     );
   }
 
+  double _compactBrandHeight(double viewportHeight) {
+    return (viewportHeight * 0.29).clamp(180.0, 252.0).toDouble();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = _buildDarkTheme();
+    final isCompactScreen = MediaQuery.sizeOf(context).width < 760;
+    final theme = _buildDarkTheme(compact: isCompactScreen);
     return Theme(
       data: theme,
       child: Scaffold(
@@ -789,7 +796,11 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                               constraints: BoxConstraints(
                                 minHeight: viewport.maxHeight,
                               ),
-                              child: _buildLoginShell(theme, compact: true),
+                              child: _buildLoginShell(
+                                theme,
+                                compact: true,
+                                viewportHeight: viewport.maxHeight,
+                              ),
                             ),
                           )
                         : _buildLoginShell(theme, compact: false),
@@ -825,47 +836,72 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     );
   }
 
-  Widget _buildLoginShell(ThemeData theme, {required bool compact}) {
-    return SizedBox.expand(
-      child: compact
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildBrandPanel(theme, compact: true),
-                _buildLoginPanel(theme, compact: true),
-              ],
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 11,
-                  child: FadeTransition(
-                    opacity: CurvedAnimation(
-                      parent: _entranceController,
-                      curve: const Interval(0, 0.46, curve: Curves.easeOut),
-                    ),
-                    child: _buildBrandPanel(theme, compact: false),
-                  ),
-                ),
-                Expanded(
-                  flex: 9,
-                  child: FadeTransition(
-                    opacity: _loginFadeAnimation,
-                    child: SlideTransition(
-                      position: _loginSlideAnimation,
-                      child: _buildLoginPanel(theme, compact: false),
-                    ),
-                  ),
-                ),
-              ],
+  Widget _buildLoginShell(
+    ThemeData theme, {
+    required bool compact,
+    double? viewportHeight,
+  }) {
+    if (compact) {
+      final vh = viewportHeight ?? MediaQuery.sizeOf(context).height;
+      final brandHeight = _compactBrandHeight(vh);
+      return ColoredBox(
+        color: _panelBg,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildBrandPanel(
+              theme,
+              compact: true,
+              fixedHeight: brandHeight,
+              viewportHeight: vh,
             ),
+            _buildLoginPanel(
+              theme,
+              compact: true,
+              minHeight: math.max(0.0, vh - brandHeight),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return SizedBox.expand(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 11,
+            child: FadeTransition(
+              opacity: CurvedAnimation(
+                parent: _entranceController,
+                curve: const Interval(0, 0.46, curve: Curves.easeOut),
+              ),
+              child: _buildBrandPanel(theme, compact: false),
+            ),
+          ),
+          Expanded(
+            flex: 9,
+            child: FadeTransition(
+              opacity: _loginFadeAnimation,
+              child: SlideTransition(
+                position: _loginSlideAnimation,
+                child: _buildLoginPanel(theme, compact: false),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   // ═══════════════ 品牌区 ═══════════════
 
-  Widget _buildBrandPanel(ThemeData theme, {required bool compact}) {
+  Widget _buildBrandPanel(
+    ThemeData theme, {
+    required bool compact,
+    double? fixedHeight,
+    double? viewportHeight,
+  }) {
     final server = ServerService.instance.currentServer;
     final siteName = _siteName ??
         (server?.label.trim().isNotEmpty == true
@@ -875,30 +911,35 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final vh = viewportHeight ??
+            (constraints.maxHeight.isFinite ? constraints.maxHeight : 760.0);
+        final panelHeight = fixedHeight ?? _compactBrandHeight(vh);
+
         final availableWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
-            : (compact ? 520.0 : 760.0);
-        final availableHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
-            : (compact ? 360.0 : 720.0);
-        final designWidth = compact ? 420.0 : 620.0;
-        final designHeight = compact ? 330.0 : 560.0;
+            : (compact ? 390.0 : 760.0);
+        final availableHeight = compact
+            ? panelHeight
+            : (constraints.maxHeight.isFinite ? constraints.maxHeight : 720.0);
+
+        final designWidth = compact ? 390.0 : 620.0;
+        final designHeight = compact ? 220.0 : 560.0;
         final brandScale = math
             .min(availableWidth / designWidth, availableHeight / designHeight)
-            .clamp(0.62, 1.0)
+            .clamp(0.58, 1.0)
             .toDouble();
-        final markSize = (compact ? 108.0 : 148.0) * brandScale;
-        final titleSize = (compact ? 30.0 : 40.0) * brandScale;
-        final bodySize = 13.0 * brandScale;
+
+        final markSize = (compact ? 62.0 : 148.0) * brandScale;
+        final titleSize = (compact ? 24.0 : 40.0) * brandScale;
 
         final brandContent = SizedBox(
-          width: (compact ? 420.0 : 520.0) * brandScale,
+          width: (compact ? 390.0 : 520.0) * brandScale,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               _buildBrandMark(markSize),
-              SizedBox(height: (compact ? 22.0 : 30.0) * brandScale),
+              SizedBox(height: (compact ? 11.0 : 30.0) * brandScale),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: 460.0 * brandScale),
                 child: Text(
@@ -907,7 +948,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.headlineMedium?.copyWith(
-                    fontSize: titleSize.clamp(22.0, 40.0),
+                    fontSize: titleSize.clamp(compact ? 20.0 : 22.0, 40.0),
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                     letterSpacing: -0.5,
@@ -921,15 +962,16 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                   ),
                 ),
               ),
-              SizedBox(height: 12.0 * brandScale),
+              SizedBox(height: (compact ? 7.0 : 12.0) * brandScale),
               _buildAnimatedDivider(brandScale),
-              SizedBox(height: 16.0 * brandScale),
+              SizedBox(height: (compact ? 9.0 : 16.0) * brandScale),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: 420.0 * brandScale),
                 child: _buildSiteAnnouncement(
                   siteDescription,
-                  scale: brandScale.clamp(0.84, 1.0),
-                  maxLines: compact ? 4 : 4,
+                  scale: brandScale.clamp(0.86, 1.0),
+                  maxLines: compact ? 3 : 4,
+                  compact: compact,
                 ),
               ),
             ],
@@ -938,7 +980,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
 
         return SizedBox(
           width: double.infinity,
-          height: compact ? math.max(320.0, availableHeight) : double.infinity,
+          height: compact ? panelHeight : double.infinity,
           child: ClipRect(
             child: Stack(
               fit: StackFit.expand,
@@ -991,8 +1033,8 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                 ),
                 Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 24 : 44,
-                    vertical: compact ? 24 : 36,
+                    horizontal: compact ? 20 : 44,
+                    vertical: compact ? 8 : 36,
                   ),
                   child: Center(
                     child: FittedBox(
@@ -1070,6 +1112,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     String text, {
     double scale = 1.0,
     int maxLines = 4,
+    bool compact = false,
   }) {
     return AnimatedBuilder(
       animation: _markController,
@@ -1127,8 +1170,8 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                 ),
                 Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: 14 * scale,
-                    vertical: 12 * scale,
+                    horizontal: (compact ? 11 : 14) * scale,
+                    vertical: (compact ? 7 : 12) * scale,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1163,7 +1206,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                           Text(
                             '站点公告',
                             style: TextStyle(
-                              fontSize: 11.5 * scale,
+                              fontSize: (compact ? 10.5 : 11.5) * scale,
                               fontWeight: FontWeight.w600,
                               color: _themeGreen,
                               letterSpacing: 0.6,
@@ -1171,16 +1214,16 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                           ),
                         ],
                       ),
-                      SizedBox(height: 8 * scale),
+                      SizedBox(height: (compact ? 5 : 8) * scale),
                       Text(
                         text,
                         textAlign: TextAlign.center,
                         maxLines: maxLines,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13 * scale,
+                          fontSize: (compact ? 11.5 : 13.0) * scale,
                           color: Colors.white.withValues(alpha: 0.74),
-                          height: 1.55,
+                          height: compact ? 1.4 : 1.55,
                           letterSpacing: 0.1,
                         ),
                       ),
@@ -1197,40 +1240,54 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
 
   // ═══════════════ 登录区 ═══════════════
 
-  Widget _buildLoginPanel(ThemeData theme, {required bool compact}) {
+  Widget _buildLoginPanel(
+    ThemeData theme, {
+    required bool compact,
+    double? minHeight,
+  }) {
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: compact ? 420 : 440),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!BrandConfig.hasFixedServer) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: _ServerSelector(onTap: _showServerSelector),
+                ),
+                const SizedBox(width: 10),
+                _ManageServersButton(onTap: _showServerManagement),
+              ],
+            ),
+            SizedBox(height: compact ? 12 : 20),
+          ],
+          _buildAuthCard(theme, compact: compact),
+        ],
+      ),
+    );
+
+    if (compact) {
+      return Container(
+        width: double.infinity,
+        constraints: BoxConstraints(minHeight: minHeight ?? 0),
+        color: _panelBg,
+        padding: const EdgeInsets.fromLTRB(18, 2, 18, 14),
+        alignment: Alignment.center,
+        child: content,
+      );
+    }
+
     return Container(
       width: double.infinity,
       height: double.infinity,
       color: _panelBg,
       child: Center(
         child: SingleChildScrollView(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 24 : 56,
-            vertical: compact ? 24 : 48,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: compact ? 420 : 440),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!BrandConfig.hasFixedServer) ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: _ServerSelector(onTap: _showServerSelector),
-                      ),
-                      const SizedBox(width: 10),
-                      _ManageServersButton(onTap: _showServerManagement),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                ],
-                _buildAuthCard(theme, compact: compact),
-              ],
-            ),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 48),
+          child: content,
         ),
       ),
     );
@@ -1238,10 +1295,10 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
 
   Widget _buildAuthCard(ThemeData theme, {required bool compact}) {
     return Container(
-      padding: EdgeInsets.all(compact ? 24 : 32),
+      padding: EdgeInsets.all(compact ? 18 : 32),
       decoration: BoxDecoration(
         color: _cardBg,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(compact ? 20 : 24),
         border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
         boxShadow: [
           BoxShadow(
@@ -1268,11 +1325,11 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
           },
           child: switch (_loginMode) {
             _LoginMode.qr => mkwQrLoginEnabled
-                ? _buildQrLoginPanel(theme)
-                : _buildPasswordLoginPanel(theme),
-            _LoginMode.password => _buildPasswordLoginPanel(theme),
-            _LoginMode.forgot => _buildForgotPasswordPanel(theme),
-            _LoginMode.register => _buildRegisterPanel(theme),
+                ? _buildQrLoginPanel(theme, compact: compact)
+                : _buildPasswordLoginPanel(theme, compact: compact),
+            _LoginMode.password => _buildPasswordLoginPanel(theme, compact: compact),
+            _LoginMode.forgot => _buildForgotPasswordPanel(theme, compact: compact),
+            _LoginMode.register => _buildRegisterPanel(theme, compact: compact),
           },
         ),
       ),
@@ -1281,12 +1338,14 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
 
   bool get _isQrExpired => (_qrError ?? '').contains('二维码已过期');
 
-  Widget _buildQrLoginPanel(ThemeData theme) {
+  Widget _buildQrLoginPanel(ThemeData theme, {required bool compact}) {
     final session = _qrSession;
     final showExpiredOverlay = _isQrExpired && session != null;
     final statusColor = _qrError != null && !_isQrExpired
         ? theme.colorScheme.error
         : Colors.white.withValues(alpha: 0.5);
+    final qrBoxSize = compact ? 156.0 : 220.0;
+    final qrPadding = compact ? 10.0 : 16.0;
 
     return Column(
       key: const ValueKey('qr-login'),
@@ -1296,30 +1355,30 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
         Text(
           '扫码登录',
           style: theme.textTheme.titleLarge?.copyWith(
-            fontSize: 22,
+            fontSize: compact ? 20 : 22,
             fontWeight: FontWeight.w700,
             color: Colors.white,
             letterSpacing: -0.3,
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
           '使用手机端已登录账号扫码确认后，即可登录电脑端。',
           style: theme.textTheme.bodyMedium?.copyWith(
-            fontSize: 13,
+            fontSize: 12.5,
             color: Colors.white.withValues(alpha: 0.5),
-            height: 1.5,
+            height: 1.45,
           ),
         ),
-        const SizedBox(height: 24),
+        SizedBox(height: compact ? 14 : 24),
         Center(
           child: Container(
-            width: 220,
-            height: 220,
-            padding: const EdgeInsets.all(16),
+            width: qrBoxSize,
+            height: qrBoxSize,
+            padding: EdgeInsets.all(qrPadding),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(compact ? 16 : 20),
               boxShadow: [
                 BoxShadow(
                   color: _themeGreen.withValues(alpha: 0.15),
@@ -1329,7 +1388,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(compact ? 10 : 12),
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -1339,7 +1398,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                     Center(
                       child: Icon(
                         LucideIcons.qrCode,
-                        size: 72,
+                        size: compact ? 56 : 72,
                         color: Colors.black.withValues(alpha: 0.2),
                       ),
                     )
@@ -1353,7 +1412,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                   if (showExpiredOverlay)
                     Positioned.fill(
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(compact ? 10 : 12),
                         child: BackdropFilter(
                           filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
                           child: Container(
@@ -1388,30 +1447,32 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             ),
           ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: compact ? 10 : 20),
         Center(child: _buildQrStatusContent(theme, statusColor)),
-        const SizedBox(height: 20),
+        SizedBox(height: compact ? 12 : 20),
         _buildGradientButton(
           label: session == null ? '生成二维码' : '重新生成二维码',
           icon: LucideIcons.refreshCw,
           loading: _isQrLoading,
+          height: compact ? 44 : 48,
           onPressed: _isQrLoading ? null : _startQrLogin,
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: compact ? 10 : 16),
         AgreementCheckbox(
           value: _agreedToAgreements,
           onChanged: (v) => setState(() => _agreedToAgreements = v),
           tosUrl: _loginConfig.tosUrl,
           privacyPolicyUrl: _loginConfig.privacyPolicyUrl,
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: compact ? 10 : 16),
         _buildSecondaryButton(
           label: '使用账号密码登录',
           icon: LucideIcons.mail,
+          height: compact ? 42 : 44,
           onPressed: () => _switchLoginMode(_LoginMode.password),
         ),
         const SizedBox(height: 4),
-        _buildAuthLinkRow(),
+        _buildAuthLinkRow(compact: compact),
       ],
     );
   }
@@ -1432,8 +1493,8 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
   Widget _buildQrStatusContent(ThemeData theme, Color statusColor) {
     final baseStyle = theme.textTheme.bodyMedium?.copyWith(
       color: statusColor,
-      height: 1.5,
-      fontSize: 13,
+      height: 1.45,
+      fontSize: 12.5,
     );
 
     final statusText = Text(
@@ -1481,7 +1542,10 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     }
   }
 
-  Widget _buildPasswordLoginPanel(ThemeData theme) {
+  Widget _buildPasswordLoginPanel(
+    ThemeData theme, {
+    required bool compact,
+  }) {
     final captcha = CaptchaService.instance;
     return Form(
       key: _formKey,
@@ -1496,7 +1560,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                 child: Text(
                   '欢迎回来',
                   style: theme.textTheme.titleLarge?.copyWith(
-                    fontSize: 22,
+                    fontSize: compact ? 20 : 22,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                     letterSpacing: -0.3,
@@ -1520,15 +1584,15 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                 ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             '登录后继续管理你的云端文件。',
             style: theme.textTheme.bodyMedium?.copyWith(
-              fontSize: 13,
+              fontSize: 12.5,
               color: Colors.white.withValues(alpha: 0.5),
             ),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: compact ? 14 : 24),
           TextFormField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
@@ -1542,7 +1606,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             ),
             onFieldSubmitted: (_) => _focusNode.requestFocus(),
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: compact ? 10 : 14),
           TextFormField(
             controller: _passwordController,
             focusNode: _focusNode,
@@ -1565,17 +1629,17 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             onFieldSubmitted: (_) => _login(),
           ),
           if (_loginConfig.loginCaptcha) ...[
-            const SizedBox(height: 14),
+            SizedBox(height: compact ? 10 : 14),
             captcha.buildCaptchaInput(context),
           ],
-          const SizedBox(height: 14),
+          SizedBox(height: compact ? 8 : 14),
           Row(
             children: [
               InkWell(
                 onTap: () => setState(() => _rememberMe = !_rememberMe),
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: EdgeInsets.symmetric(vertical: compact ? 2 : 4),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1602,27 +1666,45 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
               ),
               const Spacer(),
               TextButton(
+                style: compact
+                    ? TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      )
+                    : null,
                 onPressed: () => _switchLoginMode(_LoginMode.forgot),
                 child: const Text('忘记密码？'),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          SizedBox(height: compact ? 2 : 6),
           AgreementCheckbox(
             value: _agreedToAgreements,
             onChanged: (v) => setState(() => _agreedToAgreements = v),
             tosUrl: _loginConfig.tosUrl,
             privacyPolicyUrl: _loginConfig.privacyPolicyUrl,
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: compact ? 14 : 20),
           _buildGradientButton(
             label: '登录',
             loading: _isLoading,
+            height: compact ? 44 : 48,
             onPressed: _isLoading ? null : _login,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: compact ? 2 : 8),
           Center(
             child: TextButton(
+              style: compact
+                  ? TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
               onPressed: () => _switchLoginMode(_LoginMode.register),
               child: const Text('没有账号？立即注册'),
             ),
@@ -1632,15 +1714,35 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     );
   }
 
-  Widget _buildAuthLinkRow() {
+  Widget _buildAuthLinkRow({bool compact = false}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         TextButton(
+          style: compact
+              ? TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                )
+              : null,
           onPressed: () => _switchLoginMode(_LoginMode.forgot),
           child: const Text('忘记密码？'),
         ),
         TextButton(
+          style: compact
+              ? TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                )
+              : null,
           onPressed: () => _switchLoginMode(_LoginMode.register),
           child: const Text('注册账号'),
         ),
@@ -1648,7 +1750,11 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     );
   }
 
-  Widget _buildPanelBackButton(String title, String subtitle) {
+  Widget _buildPanelBackButton(
+    String title,
+    String subtitle, {
+    bool compact = false,
+  }) {
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1679,7 +1785,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
                   Text(
                     title,
                     style: theme.textTheme.titleLarge?.copyWith(
-                      fontSize: 20,
+                      fontSize: compact ? 18 : 20,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                       letterSpacing: -0.3,
@@ -1699,7 +1805,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
           ],
         ),
         if (_inlineAuthError != null) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           _buildInlineError(theme, _inlineAuthError!),
         ],
       ],
@@ -1740,7 +1846,10 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     );
   }
 
-  Widget _buildForgotPasswordPanel(ThemeData theme) {
+  Widget _buildForgotPasswordPanel(
+    ThemeData theme, {
+    required bool compact,
+  }) {
     final captcha = CaptchaService.instance;
     return Form(
       key: _forgotFormKey,
@@ -1749,8 +1858,12 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildPanelBackButton('找回密码', '输入账号邮箱后，我们会把重置链接发送到你的邮箱。'),
-          const SizedBox(height: 24),
+          _buildPanelBackButton(
+            '找回密码',
+            '输入账号邮箱后，我们会把重置链接发送到你的邮箱。',
+            compact: compact,
+          ),
+          SizedBox(height: compact ? 16 : 24),
           TextFormField(
             controller: _forgotEmailController,
             keyboardType: TextInputType.emailAddress,
@@ -1765,18 +1878,26 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             onFieldSubmitted: (_) => _sendResetEmailInline(),
           ),
           if (_loginConfig.forgetCaptcha) ...[
-            const SizedBox(height: 14),
+            SizedBox(height: compact ? 10 : 14),
             captcha.buildCaptchaInput(context),
           ],
-          const SizedBox(height: 20),
+          SizedBox(height: compact ? 16 : 20),
           _buildGradientButton(
             label: '发送重置邮件',
             loading: _isLoading,
+            height: compact ? 44 : 48,
             onPressed: _isLoading ? null : _sendResetEmailInline,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: compact ? 2 : 8),
           Center(
             child: TextButton(
+              style: compact
+                  ? TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
               onPressed: _isLoading
                   ? null
                   : () => _switchLoginMode(_LoginMode.password),
@@ -1788,7 +1909,10 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     );
   }
 
-  Widget _buildRegisterPanel(ThemeData theme) {
+  Widget _buildRegisterPanel(
+    ThemeData theme, {
+    required bool compact,
+  }) {
     final captcha = CaptchaService.instance;
     return Form(
       key: _registerFormKey,
@@ -1797,8 +1921,12 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildPanelBackButton('注册账号', '创建新账号后即可在当前页面继续登录。'),
-          const SizedBox(height: 20),
+          _buildPanelBackButton(
+            '注册账号',
+            '创建新账号后即可在当前页面继续登录。',
+            compact: compact,
+          ),
+          SizedBox(height: compact ? 14 : 20),
           TextFormField(
             controller: _registerEmailController,
             keyboardType: TextInputType.emailAddress,
@@ -1811,7 +1939,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
               prefixIcon: Icon(LucideIcons.mail, size: 18),
             ),
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 10 : 12),
           TextFormField(
             controller: _registerPasswordController,
             obscureText: _obscureRegisterPassword,
@@ -1834,7 +1962,7 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 10 : 12),
           TextFormField(
             controller: _registerConfirmPasswordController,
             obscureText: _obscureRegisterConfirmPassword,
@@ -1867,25 +1995,33 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
             ),
           ),
           if (_loginConfig.regCaptcha) ...[
-            const SizedBox(height: 14),
+            SizedBox(height: compact ? 10 : 14),
             captcha.buildCaptchaInput(context),
           ],
-          const SizedBox(height: 16),
+          SizedBox(height: compact ? 10 : 16),
           AgreementCheckbox(
             value: _agreedToAgreements,
             onChanged: (v) => setState(() => _agreedToAgreements = v),
             tosUrl: _loginConfig.tosUrl,
             privacyPolicyUrl: _loginConfig.privacyPolicyUrl,
           ),
-          const SizedBox(height: 20),
+          SizedBox(height: compact ? 14 : 20),
           _buildGradientButton(
             label: '注册',
             loading: _isLoading,
+            height: compact ? 44 : 48,
             onPressed: _isLoading ? null : _registerInline,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: compact ? 2 : 8),
           Center(
             child: TextButton(
+              style: compact
+                  ? TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
               onPressed: _isLoading
                   ? null
                   : () => _switchLoginMode(_LoginMode.password),
@@ -1904,11 +2040,12 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     required VoidCallback? onPressed,
     bool loading = false,
     IconData? icon,
+    double height = 48,
   }) {
     final enabled = onPressed != null && !loading;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      height: 48,
+      height: height,
       decoration: BoxDecoration(
         gradient: enabled
             ? const LinearGradient(
@@ -1974,10 +2111,11 @@ class _LoginDesktopPageState extends State<LoginDesktopPage>
     required String label,
     required VoidCallback? onPressed,
     IconData? icon,
+    double height = 44,
   }) {
     final enabled = onPressed != null;
     return Container(
-      height: 44,
+      height: height,
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(12),

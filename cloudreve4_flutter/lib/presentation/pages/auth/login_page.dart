@@ -605,7 +605,7 @@ class _LoginPageState extends State<LoginPage>
 
   // ─── Theme ─────────────────────────────────────────────────
 
-  ThemeData _buildDarkTheme() {
+  ThemeData _buildDarkTheme({bool compact = false}) {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
@@ -627,7 +627,10 @@ class _LoginPageState extends State<LoginPage>
         hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.28)),
         prefixIconColor: Colors.white.withValues(alpha: 0.4),
         suffixIconColor: Colors.white.withValues(alpha: 0.4),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: compact ? 12 : 16,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
@@ -667,7 +670,7 @@ class _LoginPageState extends State<LoginPage>
     final isDesktopDual = screenWidth >= _desktopDualPanelBreakpoint;
 
     return Theme(
-      data: _buildDarkTheme(),
+      data: _buildDarkTheme(compact: !isDesktopDual),
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(
@@ -695,7 +698,7 @@ class _LoginPageState extends State<LoginPage>
                 padding: const EdgeInsets.all(48),
                 child: DesktopConstrained(
                   maxContentWidth: 440,
-                  child: _buildAuthCard(),
+                  child: _buildAuthCard(compact: false),
                 ),
               ),
             ),
@@ -712,18 +715,18 @@ class _LoginPageState extends State<LoginPage>
       color: _panelBg,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
           child: DesktopConstrained(
             maxContentWidth: 440,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildBrandMark(104),
-                const SizedBox(height: 20),
-                _buildBrandHeader(),
-                const SizedBox(height: 24),
-                _buildAuthCard(),
+                _buildBrandMark(74),
+                const SizedBox(height: 8),
+                _buildBrandHeader(compact: true),
+                const SizedBox(height: 12),
+                _buildAuthCard(compact: true),
               ],
             ),
           ),
@@ -792,7 +795,7 @@ class _LoginPageState extends State<LoginPage>
               children: [
                 _buildBrandMark(148),
                 const SizedBox(height: 28),
-                _buildBrandHeader(),
+                _buildBrandHeader(compact: false),
               ],
             ),
           ),
@@ -813,13 +816,15 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
-  Widget _buildAnimatedDivider() {
+  Widget _buildAnimatedDivider({bool compact = false}) {
     return AnimatedBuilder(
       animation: _markController,
       builder: (context, _) {
         final progress = (_markController.value * 2) % 1.0;
+        final width = compact ? 64.0 : 76.0;
+        final highlightWidth = compact ? 32.0 : 38.0;
         return Container(
-          width: 76,
+          width: width,
           height: 3,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
@@ -834,7 +839,7 @@ class _LoginPageState extends State<LoginPage>
             child: Align(
               alignment: Alignment(-1.0 + progress * 2.0, 0),
               child: Container(
-                width: 38,
+                width: highlightWidth,
                 height: 3,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(999),
@@ -857,7 +862,7 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
-  Widget _buildBrandHeader() {
+  Widget _buildBrandHeader({bool compact = false}) {
     final theme = Theme.of(context);
     final siteName = _siteName ?? '小白云盘';
     final siteDescription = _siteDescription;
@@ -866,14 +871,14 @@ class _LoginPageState extends State<LoginPage>
       mainAxisSize: MainAxisSize.min,
       children: [
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
+          constraints: BoxConstraints(maxWidth: compact ? 320 : 460),
           child: Text(
             siteName,
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.headlineMedium?.copyWith(
-              fontSize: 34,
+              fontSize: compact ? 26 : 34,
               fontWeight: FontWeight.w700,
               color: Colors.white,
               letterSpacing: -0.5,
@@ -881,36 +886,37 @@ class _LoginPageState extends State<LoginPage>
               shadows: [
                 Shadow(
                   color: _themeGreen.withValues(alpha: 0.22),
-                  blurRadius: 18,
+                  blurRadius: compact ? 12 : 18,
                 ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 14),
-        _buildAnimatedDivider(),
+        SizedBox(height: compact ? 8 : 14),
+        _buildAnimatedDivider(compact: compact),
         if (siteDescription != null && siteDescription.isNotEmpty) ...[
-          const SizedBox(height: 18),
+          SizedBox(height: compact ? 10 : 18),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
-            child: _buildSiteAnnouncement(siteDescription),
+            constraints: BoxConstraints(maxWidth: compact ? 360 : 430),
+            child: _buildSiteAnnouncement(siteDescription, compact: compact),
           ),
         ],
       ],
     );
   }
 
-  Widget _buildSiteAnnouncement(String text) {
+  Widget _buildSiteAnnouncement(String text, {bool compact = false}) {
     return AnimatedBuilder(
       animation: _markController,
       builder: (context, _) {
         final phase = _markController.value;
         final pulse = 0.5 + 0.5 * math.sin(phase * 2 * math.pi * 2);
         final shimmerPos = (phase * 2) % 1.0;
+        final radius = compact ? 12.0 : 16.0;
 
         return Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(radius),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -926,14 +932,14 @@ class _LoginPageState extends State<LoginPage>
             boxShadow: [
               BoxShadow(
                 color: _themeGreen.withValues(alpha: 0.05 + 0.04 * pulse),
-                blurRadius: 18,
+                blurRadius: compact ? 14 : 18,
                 spreadRadius: -4,
                 offset: const Offset(0, 6),
               ),
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(radius),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -956,9 +962,9 @@ class _LoginPageState extends State<LoginPage>
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 11 : 14,
+                    vertical: compact ? 7 : 12,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -967,8 +973,8 @@ class _LoginPageState extends State<LoginPage>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
-                            width: 7,
-                            height: 7,
+                            width: compact ? 6 : 7,
+                            height: compact ? 6 : 7,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: _themeGreen,
@@ -983,17 +989,17 @@ class _LoginPageState extends State<LoginPage>
                               ],
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          SizedBox(width: compact ? 5 : 6),
                           Icon(
                             LucideIcons.megaphone,
-                            size: 13,
+                            size: compact ? 12 : 13,
                             color: _themeGreen.withValues(alpha: 0.92),
                           ),
-                          const SizedBox(width: 5),
-                          const Text(
+                          SizedBox(width: compact ? 4 : 5),
+                          Text(
                             '站点公告',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: compact ? 10.5 : 11.5,
                               fontWeight: FontWeight.w600,
                               color: _themeGreen,
                               letterSpacing: 0.6,
@@ -1001,16 +1007,16 @@ class _LoginPageState extends State<LoginPage>
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      SizedBox(height: compact ? 4 : 8),
                       Text(
                         text,
                         textAlign: TextAlign.center,
-                        maxLines: 4,
+                        maxLines: compact ? 3 : 4,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: compact ? 11.5 : 13,
                           color: Colors.white.withValues(alpha: 0.74),
-                          height: 1.55,
+                          height: compact ? 1.4 : 1.55,
                           letterSpacing: 0.1,
                         ),
                       ),
@@ -1027,12 +1033,12 @@ class _LoginPageState extends State<LoginPage>
 
   // ─── Auth Card ─────────────────────────────────────────────
 
-  Widget _buildAuthCard() {
+  Widget _buildAuthCard({bool compact = false}) {
     return Container(
-      padding: const EdgeInsets.all(28),
+      padding: EdgeInsets.all(compact ? 16 : 28),
       decoration: BoxDecoration(
         color: _cardBg,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(compact ? 20 : 24),
         border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
         boxShadow: [
           BoxShadow(
@@ -1049,18 +1055,19 @@ class _LoginPageState extends State<LoginPage>
             _ServerSelector(
               onTap: _showServerSelector,
               onManage: _showServerManagement,
+              compact: compact,
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: compact ? 12 : 20),
           ],
           if (_showQrLogin) ...[
             _buildLoginModeToggle(),
-            const SizedBox(height: 20),
+            SizedBox(height: compact ? 12 : 20),
           ],
           if (!_showQrLogin || _loginMode == _LoginMode.password)
-            _buildPasswordPanel()
+            _buildPasswordPanel(compact: compact)
           else
-            _buildQrLoginPanel(),
-          const SizedBox(height: 16),
+            _buildQrLoginPanel(compact: compact),
+          SizedBox(height: compact ? 10 : 16),
           AgreementCheckbox(
             value: _agreedToAgreements,
             onChanged: (v) => setState(() => _agreedToAgreements = v),
@@ -1158,32 +1165,46 @@ class _LoginPageState extends State<LoginPage>
 
   // ─── Password Login Panel ──────────────────────────────────
 
-  Widget _buildPasswordPanel() {
+  Widget _buildPasswordPanel({bool compact = false}) {
     final captcha = CaptchaService.instance;
+    final forgetButtonStyle = compact
+        ? TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          )
+        : null;
+    final registerButtonStyle = compact
+        ? TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            minimumSize: const Size(0, 30),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          )
+        : null;
 
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             '欢迎回来',
             style: TextStyle(
-              fontSize: 20,
+              fontSize: compact ? 18 : 20,
               fontWeight: FontWeight.w700,
               color: Colors.white,
               letterSpacing: -0.3,
             ),
           ),
-          const SizedBox(height: 6),
+          SizedBox(height: compact ? 3 : 6),
           Text(
             '登录后继续管理你的云端文件。',
             style: TextStyle(
-              fontSize: 13,
+              fontSize: compact ? 12 : 13,
               color: Colors.white.withValues(alpha: 0.5),
             ),
           ),
-          const SizedBox(height: 24),
+          SizedBox(height: compact ? 12 : 24),
           TextFormField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
@@ -1197,7 +1218,7 @@ class _LoginPageState extends State<LoginPage>
             ),
             onFieldSubmitted: (_) => _focusNode.requestFocus(),
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: compact ? 10 : 14),
           TextFormField(
             controller: _passwordController,
             focusNode: _focusNode,
@@ -1213,23 +1234,24 @@ class _LoginPageState extends State<LoginPage>
                   _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
                   size: 18,
                 ),
-                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
               ),
             ),
             onFieldSubmitted: (_) => _login(),
           ),
           if (_showCaptcha) ...[
-            const SizedBox(height: 14),
+            SizedBox(height: compact ? 10 : 14),
             captcha.buildCaptchaInput(context),
           ],
-          const SizedBox(height: 14),
+          SizedBox(height: compact ? 8 : 14),
           Row(
             children: [
               InkWell(
                 onTap: () => setState(() => _rememberMe = !_rememberMe),
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: EdgeInsets.symmetric(vertical: compact ? 2 : 4),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1238,7 +1260,8 @@ class _LoginPageState extends State<LoginPage>
                         height: 20,
                         child: Checkbox(
                           value: _rememberMe,
-                          onChanged: (v) => setState(() => _rememberMe = v ?? false),
+                          onChanged: (v) =>
+                              setState(() => _rememberMe = v ?? false),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1252,6 +1275,7 @@ class _LoginPageState extends State<LoginPage>
               ),
               const Spacer(),
               TextButton(
+                style: forgetButtonStyle,
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
@@ -1264,15 +1288,17 @@ class _LoginPageState extends State<LoginPage>
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          SizedBox(height: compact ? 4 : 6),
           _buildGradientButton(
             label: '登录',
             loading: _isLoading,
+            height: compact ? 44 : 48,
             onPressed: _isLoading ? null : _login,
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: compact ? 2 : 8),
           Center(
             child: TextButton(
+              style: registerButtonStyle,
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
@@ -1291,39 +1317,42 @@ class _LoginPageState extends State<LoginPage>
 
   // ─── QR Login Panel ────────────────────────────────────────
 
-  Widget _buildQrLoginPanel() {
+  Widget _buildQrLoginPanel({bool compact = false}) {
     final theme = Theme.of(context);
+    final qrSize = compact ? 164.0 : 200.0;
+    final overlaySize = compact ? 192.0 : 228.0;
+    final panelHeight = compact ? 250.0 : 300.0;
 
     if (_isQrLoading) {
-      return const SizedBox(
-        height: 300,
-        child: Center(child: CircularProgressIndicator()),
+      return SizedBox(
+        height: panelHeight,
+        child: const Center(child: CircularProgressIndicator()),
       );
     }
 
     if (_qrError != null && _qrSession == null) {
       return SizedBox(
-        height: 300,
+        height: panelHeight,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 56,
-                height: 56,
+                width: compact ? 48 : 56,
+                height: compact ? 48 : 56,
                 decoration: BoxDecoration(
                   color: theme.colorScheme.error.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   LucideIcons.wifiOff,
-                  size: 24,
+                  size: compact ? 20 : 24,
                   color: theme.colorScheme.error,
                 ),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: compact ? 12 : 16),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 24),
                 child: Text(
                   _qrError!,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -1336,7 +1365,7 @@ class _LoginPageState extends State<LoginPage>
               if (_qrRelayUnavailable) ...[
                 const SizedBox(height: 10),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 24),
                   child: Text.rich(
                     TextSpan(
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -1362,10 +1391,11 @@ class _LoginPageState extends State<LoginPage>
                   ),
                 ),
               ],
-              const SizedBox(height: 20),
+              SizedBox(height: compact ? 14 : 20),
               _buildGradientButton(
                 label: '重试',
                 icon: LucideIcons.refreshCw,
+                height: compact ? 44 : 48,
                 onPressed: _startQrLogin,
               ),
             ],
@@ -1376,25 +1406,25 @@ class _LoginPageState extends State<LoginPage>
 
     if (_qrSession == null) {
       return SizedBox(
-        height: 300,
+        height: panelHeight,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 56,
-                height: 56,
+                width: compact ? 48 : 56,
+                height: compact ? 48 : 56,
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.05),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   LucideIcons.qrCode,
-                  size: 26,
+                  size: compact ? 22 : 26,
                   color: Colors.white.withValues(alpha: 0.6),
                 ),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: compact ? 12 : 16),
               Text(
                 '点击获取二维码',
                 style: theme.textTheme.bodyMedium?.copyWith(
@@ -1402,9 +1432,10 @@ class _LoginPageState extends State<LoginPage>
                   fontSize: 13,
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: compact ? 14 : 20),
               _buildGradientButton(
                 label: '获取二维码',
+                height: compact ? 44 : 48,
                 onPressed: _startQrLogin,
               ),
             ],
@@ -1422,10 +1453,10 @@ class _LoginPageState extends State<LoginPage>
           alignment: Alignment.center,
           children: [
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: EdgeInsets.all(compact ? 10 : 14),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(compact ? 14 : 16),
                 boxShadow: [
                   BoxShadow(
                     color: _themeGreen.withValues(alpha: 0.15),
@@ -1437,17 +1468,17 @@ class _LoginPageState extends State<LoginPage>
               child: QrImageView(
                 data: _qrSession!.qrPayload,
                 version: QrVersions.auto,
-                size: 200,
+                size: qrSize,
                 backgroundColor: Colors.white,
               ),
             ),
             if (isExpired)
               Container(
-                width: 228,
-                height: 228,
+                width: overlaySize,
+                height: overlaySize,
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(compact ? 14 : 16),
                 ),
                 child: const Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1468,11 +1499,11 @@ class _LoginPageState extends State<LoginPage>
               ),
             if (isAuthorized)
               Container(
-                width: 228,
-                height: 228,
+                width: overlaySize,
+                height: overlaySize,
                 decoration: BoxDecoration(
                   color: _themeGreen.withValues(alpha: 0.95),
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(compact ? 14 : 16),
                 ),
                 child: const Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1497,27 +1528,28 @@ class _LoginPageState extends State<LoginPage>
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: compact ? 12 : 16),
         Text(
           isExpired
               ? '二维码已过期'
               : isAuthorized
-              ? '正在登录...'
-              : '请使用手机 App 扫描二维码登录',
+                  ? '正在登录...'
+                  : '请使用手机 App 扫描二维码登录',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: isExpired
                 ? theme.colorScheme.error
                 : isAuthorized
-                ? _themeGreen
-                : Colors.white.withValues(alpha: 0.55),
+                    ? _themeGreen
+                    : Colors.white.withValues(alpha: 0.55),
             fontSize: 13,
           ),
         ),
         if (isExpired) ...[
-          const SizedBox(height: 16),
+          SizedBox(height: compact ? 12 : 16),
           _buildSecondaryButton(
             label: '刷新二维码',
             icon: LucideIcons.refreshCw,
+            height: compact ? 42 : 44,
             onPressed: _startQrLogin,
           ),
         ],
@@ -1532,11 +1564,12 @@ class _LoginPageState extends State<LoginPage>
     required VoidCallback? onPressed,
     bool loading = false,
     IconData? icon,
+    double height = 48,
   }) {
     final enabled = onPressed != null && !loading;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      height: 48,
+      height: height,
       decoration: BoxDecoration(
         gradient: enabled
             ? const LinearGradient(
@@ -1602,10 +1635,11 @@ class _LoginPageState extends State<LoginPage>
     required String label,
     required VoidCallback? onPressed,
     IconData? icon,
+    double height = 44,
   }) {
     final enabled = onPressed != null;
     return Container(
-      height: 44,
+      height: height,
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(12),
@@ -1873,8 +1907,13 @@ class _SiteHtmlBrand {
 class _ServerSelector extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onManage;
+  final bool compact;
 
-  const _ServerSelector({required this.onTap, required this.onManage});
+  const _ServerSelector({
+    required this.onTap,
+    required this.onManage,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1887,7 +1926,10 @@ class _ServerSelector extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: compact ? 8 : 10,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
@@ -1895,8 +1937,8 @@ class _ServerSelector extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: compact ? 32 : 36,
+                height: compact ? 32 : 36,
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(10),
@@ -1904,7 +1946,7 @@ class _ServerSelector extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Icon(
                   LucideIcons.server,
-                  size: 17,
+                  size: compact ? 16 : 17,
                   color: Colors.white.withValues(alpha: 0.6),
                 ),
               ),
@@ -1916,8 +1958,8 @@ class _ServerSelector extends StatelessWidget {
                   children: [
                     Text(
                       currentServer?.label ?? '选择服务器',
-                      style: const TextStyle(
-                        fontSize: 14,
+                      style: TextStyle(
+                        fontSize: compact ? 13.5 : 14,
                         fontWeight: FontWeight.w600,
                         color: Colors.white,
                       ),
@@ -1929,7 +1971,7 @@ class _ServerSelector extends StatelessWidget {
                       Text(
                         currentServer.baseUrl,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: compact ? 11 : 11.5,
                           color: Colors.white.withValues(alpha: 0.45),
                         ),
                         maxLines: 1,
