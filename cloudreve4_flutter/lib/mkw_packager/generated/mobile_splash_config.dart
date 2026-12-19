@@ -42,13 +42,15 @@ const bool mkwMobileSplashPreloadAllAssets = false;
 const bool mkwMobileSplashPrecacheImages = false;
 
 // ============================================================================
-// 开屏广告（远程获取，支持多广告、图片/视频）
+// 开屏广告（远程多广告，图片 / 视频，远程一键关闭）
 // ============================================================================
 //
-// 接口返回 JSON 示例（多广告数组）：
+// 接口地址示例：https://你的域名/splash-ad.php
+// 接口返回：
 // {
 //   "code": 0,
 //   "message": "ok",
+//   "enabled": true,
 //   "data": [
 //     {
 //       "media_type": "image",
@@ -67,25 +69,15 @@ const bool mkwMobileSplashPrecacheImages = false;
 //   ]
 // }
 //
-// 也兼容：
-// - data 为单个广告对象
-// - data 外层为 { ads: [...] } / { items: [...] } / { list: [...] }
-// - 直接返回广告数组
-//
-// 行为：
-// - 多广告时按 weight 权重随机选一个展示，weight 越大越容易被选中。
-// - 图片广告：加载完成后倒计时 5 秒，5 秒后可跳过；若用户不跳过，
-//   再等待 mkwMobileSplashAdAutoCloseAfterSkippableSeconds 秒后自动进入应用。
-// - 视频广告：5 秒后可跳过；若 5 秒后用户不跳过，则视频播放完自动进入应用；
-//   若视频在 5 秒前已经播完，则 5 秒可跳过时间一到立刻进入应用。
-// - 媒体加载失败 / 超时 / 无有效地址时自动关闭广告，不阻塞启动。
+// 远程一键关闭：
+// - 2.json 顶层 "enabled": false：所有客户端下次启动不再展示广告。
+// - 广告展示期间客户端轮询 ?action=status，返回 enabled=false 时立即关闭当前广告。
 // ============================================================================
 
-/// 是否启用开屏广告。
 const bool mkwMobileSplashAdEnabled = true;
 
 /// 远程广告接口地址。为空时使用下面的静态兜底配置。
-const String mkwMobileSplashAdApiUrl = 'http://ntnt1.yupeng521.top/733/splash-ad.php';
+const String mkwMobileSplashAdApiUrl = 'https://你的域名/splash-ad.php';
 
 /// 静态兜底图片广告地址。
 const String mkwMobileSplashAdImageUrl = '';
@@ -103,18 +95,16 @@ const int mkwMobileSplashAdFetchTimeoutMillis = 1500;
 const int mkwMobileSplashAdSkipAfterSeconds = 5;
 
 /// 图片广告可跳过后，用户未点击跳过时，再等待多少秒自动进入应用。
-/// 设为 0 表示可跳过时间一到立即进入。
 const int mkwMobileSplashAdAutoCloseAfterSkippableSeconds = 1;
 
-/// 图片加载超时（毫秒），超时后关闭广告。
+/// 图片加载超时（毫秒）。
 const int mkwMobileSplashAdImageLoadTimeoutMillis = 4000;
 
-/// 视频初始化加载超时（毫秒），超时后关闭广告。
+/// 视频初始化加载超时（毫秒）。
 const int mkwMobileSplashAdVideoLoadTimeoutMillis = 6000;
 
 /// 视频广告是否静音播放。
 const bool mkwMobileSplashAdVideoMuted = true;
 
-/// 广告最大展示时长（毫秒），防止视频异常卡住启动。
-/// 设为 0 表示不限制。
+/// 广告最大展示时长（毫秒），设为 0 表示不限制。
 const int mkwMobileSplashAdMaxDurationMillis = 30000;
