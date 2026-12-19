@@ -414,12 +414,20 @@ Future<void> showShareCreationDialog(
 
   Future<void> editPermission(SharePermissionEntry entry, StateSetter update) async {
     var mask = entry.mask | SharePermissionMask.read;
+
     final result = await showModalBottomSheet<int>(
       context: context,
+      isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
+        final media = MediaQuery.of(sheetContext);
+
         return StatefulBuilder(
           builder: (sheetContext, sheetUpdate) {
             Widget option({
@@ -451,41 +459,92 @@ Future<void> showShareCreationDialog(
             }
 
             return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('权限：${entry.title}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
-                    const SizedBox(height: 8),
-                    option(
-                      bit: SharePermissionMask.read,
-                      title: '查看',
-                      subtitle: '对于文件，可查看其内容、元数据等详细信息；对于目录，可查看其下的子文件列表及其元数据。',
-                      locked: true,
-                    ),
-                    option(
-                      bit: SharePermissionMask.create,
-                      title: '创建',
-                      subtitle: '只对目录有效，可在其下创建或上传新文件，可将文件移动或复制到其下。',
-                    ),
-                    option(
-                      bit: SharePermissionMask.update,
-                      title: '修改',
-                      subtitle: '可修改元数据、重命名对象、查看活动记录；对于文件，可更新其内容。',
-                    ),
-                    option(
-                      bit: SharePermissionMask.delete,
-                      title: '删除',
-                      subtitle: '可删除对象或将其移动到别处。',
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton(
-                      onPressed: () => Navigator.of(sheetContext).pop(mask),
-                      child: const Text('完成'),
-                    ),
-                  ],
+              padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: (media.size.height - media.padding.top) * 0.88,
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '权限：${entry.title}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '关闭',
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.of(sheetContext).pop(),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              option(
+                                bit: SharePermissionMask.read,
+                                title: '查看',
+                                subtitle:
+                                    '对于文件，可查看其内容、元数据等详细信息；对于目录，可查看其下的子文件列表及其元数据。',
+                                locked: true,
+                              ),
+                              option(
+                                bit: SharePermissionMask.create,
+                                title: '创建',
+                                subtitle:
+                                    '只对目录有效，可在其下创建或上传新文件，可将文件移动或复制到其下。',
+                              ),
+                              option(
+                                bit: SharePermissionMask.update,
+                                title: '修改',
+                                subtitle:
+                                    '可修改元数据、重命名对象、查看活动记录；对于文件，可更新其内容。',
+                              ),
+                              option(
+                                bit: SharePermissionMask.delete,
+                                title: '删除',
+                                subtitle: '可删除对象或将其移动到别处。',
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: () => Navigator.of(sheetContext).pop(mask),
+                            style: FilledButton.styleFrom(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text('完成'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
