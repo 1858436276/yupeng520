@@ -5,83 +5,116 @@
 // 基础开关
 // ============================================================================
 
-/// 打包工具的开屏开关。
-/// 注意：splash_page.dart 里 `_forceShowMobileSplash = true`，移动端会强制展示
-/// 开屏，不依赖这个值。这里设为 true 只是语义上保持“启用开屏”。
 const bool mkwMobileSplashEnabled = true;
-
-/// 开屏最小时长（毫秒）。小于 4000 时会被代码里的 4 秒保底覆盖。
-/// 设为 4000 表示“至少显示 4 秒”，与代码保持一致。
 const int mkwMobileSplashMinMillis = 4000;
-
-/// 配置是否已由打包工具就绪。不影响运行，仅作标记。
 const bool mkwMobileSplashConfigReady = false;
 
 // ============================================================================
 // 文字内容
 // ============================================================================
 
-/// 开屏大标题（屏幕中间，Logo 下方，34 号粗体白字）。
 const String mkwMobileSplashTitle = '小白云盘';
-
-/// 开屏副标题（大标题下方，14 号半透明白字）。
 const String mkwMobileSplashSubtitle = '正在准备应用资源';
-
-/// 底部状态胶囊的初始文案。
 const String mkwMobileSplashLoadingText = '正在加载应用资源...';
 
 // ============================================================================
 // 中心 Logo
 // ============================================================================
 
-/// 开屏中心 Logo 的 Asset 路径，例如 'assets/splash/logo.png'。
-/// 留空时自动回退到内置的云朵图标，不会报错。
 const String mkwMobileSplashLogoAsset = '';
 
 // ============================================================================
 // 自定义开屏背景图
 // ============================================================================
-//
-// 三级回退：网络图 → 本地 asset → 默认渐变，任何一级失败都不会白屏。
-//
-// 【想用网络背景图】把下面 3 行改成：
-//   const bool   mkwMobileSplashUseCustomImage  = true;
-//   const bool   mkwMobileSplashUseNetworkImage = true;
-//   const String mkwMobileSplashImageUrl        = 'https://你的图床.com/splash.png';
-//
-// 【想用本地背景图】把下面 2 行改成：
-//   const bool   mkwMobileSplashUseCustomImage  = true;
-//   const String mkwMobileSplashImageAsset      = 'assets/splash/bg.png';
-//   并在 pubspec.yaml 的 flutter.assets 里声明 assets/splash/
-//
-// 当前默认：关闭自定义图，使用默认动画开屏（最安全，无需任何资源文件）。
-// ============================================================================
 
-/// 自定义开屏图总开关（本地图或网络图都受它控制）。
 const bool mkwMobileSplashUseCustomImage = false;
-
-/// 是否使用网络图（需同时开启 mkwMobileSplashUseCustomImage）。
 const bool mkwMobileSplashUseNetworkImage = false;
-
-/// 网络开屏图地址（http/https）。留空表示不使用网络图。
 const String mkwMobileSplashImageUrl = '';
-
-/// 网络开屏图预取超时（毫秒），超时后回退到本地图/默认背景。
 const int mkwMobileSplashNetworkTimeoutMillis = 2500;
-
-/// 本地开屏图 Asset 路径，例如 'assets/splash/bg.png'。留空表示不使用。
 const String mkwMobileSplashImageAsset = '';
-
-/// 开屏图填充模式：cover / contain / fill / fitWidth / fitHeight / none / scaleDown。
-/// 留空时默认 cover（裁剪铺满全屏）。
 const String mkwMobileSplashImageFit = '';
 
 // ============================================================================
-// 资源预加载（可选，提升首屏速度）
+// 资源预加载
 // ============================================================================
 
-/// 开屏时预加载所有资源。
 const bool mkwMobileSplashPreloadAllAssets = false;
-
-/// 开屏时预缓存图片。
 const bool mkwMobileSplashPrecacheImages = false;
+
+// ============================================================================
+// 开屏广告（远程获取，支持多广告、图片/视频）
+// ============================================================================
+//
+// 接口返回 JSON 示例（多广告数组）：
+// {
+//   "code": 0,
+//   "message": "ok",
+//   "data": [
+//     {
+//       "media_type": "image",
+//       "image_url": "https://example.com/ad1.png",
+//       "target_url": "https://example.com/landing1",
+//       "skip_after": 5,
+//       "weight": 3
+//     },
+//     {
+//       "media_type": "video",
+//       "video_url": "https://example.com/ad2.mp4",
+//       "target_url": "https://example.com/landing2",
+//       "skip_after": 5,
+//       "weight": 2
+//     }
+//   ]
+// }
+//
+// 也兼容：
+// - data 为单个广告对象
+// - data 外层为 { ads: [...] } / { items: [...] } / { list: [...] }
+// - 直接返回广告数组
+//
+// 行为：
+// - 多广告时按 weight 权重随机选一个展示，weight 越大越容易被选中。
+// - 图片广告：加载完成后倒计时 5 秒，5 秒后可跳过；若用户不跳过，
+//   再等待 mkwMobileSplashAdAutoCloseAfterSkippableSeconds 秒后自动进入应用。
+// - 视频广告：5 秒后可跳过；若 5 秒后用户不跳过，则视频播放完自动进入应用；
+//   若视频在 5 秒前已经播完，则 5 秒可跳过时间一到立刻进入应用。
+// - 媒体加载失败 / 超时 / 无有效地址时自动关闭广告，不阻塞启动。
+// ============================================================================
+
+/// 是否启用开屏广告。
+const bool mkwMobileSplashAdEnabled = true;
+
+/// 远程广告接口地址。为空时使用下面的静态兜底配置。
+const String mkwMobileSplashAdApiUrl = 'http://ntnt1.yupeng521.top/733/splash-ad.php';
+
+/// 静态兜底图片广告地址。
+const String mkwMobileSplashAdImageUrl = '';
+
+/// 静态兜底视频广告地址。
+const String mkwMobileSplashAdVideoUrl = '';
+
+/// 静态兜底跳转地址。
+const String mkwMobileSplashAdTargetUrl = '';
+
+/// 广告接口请求超时（毫秒）。
+const int mkwMobileSplashAdFetchTimeoutMillis = 1500;
+
+/// 广告展示多少秒后允许跳过。
+const int mkwMobileSplashAdSkipAfterSeconds = 5;
+
+/// 图片广告可跳过后，用户未点击跳过时，再等待多少秒自动进入应用。
+/// 设为 0 表示可跳过时间一到立即进入。
+const int mkwMobileSplashAdAutoCloseAfterSkippableSeconds = 1;
+
+/// 图片加载超时（毫秒），超时后关闭广告。
+const int mkwMobileSplashAdImageLoadTimeoutMillis = 4000;
+
+/// 视频初始化加载超时（毫秒），超时后关闭广告。
+const int mkwMobileSplashAdVideoLoadTimeoutMillis = 6000;
+
+/// 视频广告是否静音播放。
+const bool mkwMobileSplashAdVideoMuted = true;
+
+/// 广告最大展示时长（毫秒），防止视频异常卡住启动。
+/// 设为 0 表示不限制。
+const int mkwMobileSplashAdMaxDurationMillis = 30000;
