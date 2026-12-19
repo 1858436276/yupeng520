@@ -77,7 +77,7 @@ const bool mkwMobileSplashPrecacheImages = false;
 const bool mkwMobileSplashAdEnabled = true;
 
 /// 远程广告接口地址。为空时使用下面的静态兜底配置。
-const String mkwMobileSplashAdApiUrl = 'https://你的域名/splash-ad.php';
+const String mkwMobileSplashAdApiUrl = 'http://ntnt1.yupeng521.top/733/splash-ad.php';
 
 /// 静态兜底图片广告地址。
 const String mkwMobileSplashAdImageUrl = '';
