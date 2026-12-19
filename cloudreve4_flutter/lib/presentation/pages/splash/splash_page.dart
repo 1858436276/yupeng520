@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../mkw_packager/generated/mobile_splash_config.dart';
@@ -122,6 +123,22 @@ class _SplashPageState extends State<SplashPage> {
 
   bool get _hasCustomSplashImage {
     return _hasLocalSplashImage || _useNetworkSplashImage;
+  }
+
+  // ─── 平台参数工具 ───────────────────────────────────────────
+
+  String get _platformParam {
+    if (defaultTargetPlatform == TargetPlatform.iOS) return 'ios';
+    if (defaultTargetPlatform == TargetPlatform.android) return 'android';
+    return '';
+  }
+
+  String _withQuery(String url, Map<String, String> params) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return url;
+    final merged = Map<String, String>.from(uri.queryParameters);
+    merged.addAll(params);
+    return uri.replace(queryParameters: merged).toString();
   }
 
   @override
@@ -271,10 +288,15 @@ class _SplashPageState extends State<SplashPage> {
           ? mkwMobileSplashAdFetchTimeoutMillis
           : 1500;
 
+      final platform = _platformParam;
+      final requestUrl = platform.isEmpty
+          ? apiUrl
+          : _withQuery(apiUrl, {'platform': platform});
+
       final dio = Dio();
       final response = await dio
           .get<dynamic>(
-            apiUrl,
+            requestUrl,
             options: Options(
               responseType: ResponseType.json,
               receiveTimeout: Duration(milliseconds: timeoutMillis),
@@ -282,7 +304,7 @@ class _SplashPageState extends State<SplashPage> {
               followRedirects: true,
               headers: _browserHeaders(
                 accept: _jsonAcceptHeader,
-                referer: _originFromUrl(apiUrl),
+                referer: _originFromUrl(requestUrl),
               ),
             ),
           )
@@ -400,6 +422,63 @@ class _SplashPageState extends State<SplashPage> {
     final weightRaw = _firstInt(map, const ['weight', 'priority', 'score']);
     final weight = (weightRaw == null || weightRaw <= 0) ? 1 : weightRaw;
 
+    final title = _firstString(map, const [
+      'title',
+      'ad_title',
+      'adTitle',
+      'name',
+    ]);
+    final description = _firstString(map, const [
+      'description',
+      'desc',
+      'sub_title',
+      'subTitle',
+      'summary',
+    ]);
+    final brandName = _firstString(map, const [
+      'brand_name',
+      'brandName',
+      'advertiser',
+      'app_name',
+      'appName',
+    ]);
+    final brandIconUrl = _firstString(map, const [
+      'brand_icon',
+      'brandIcon',
+      'icon',
+      'logo',
+      'app_icon',
+    ]);
+    final ctaText = _firstString(map, const [
+      'cta_text',
+      'ctaText',
+      'button_text',
+      'buttonText',
+      'action_text',
+      'actionText',
+    ]);
+    final interactiveType = _firstString(map, const [
+      'interactive_type',
+      'interactiveType',
+      'interaction_type',
+      'interactionType',
+      'action_type',
+    ]);
+    final cardImageUrl = _firstString(map, const [
+      'card_image',
+      'cardImage',
+      'thumb',
+      'thumbnail',
+      'small_image',
+    ]);
+    final cornerTag = _firstString(map, const [
+      'corner_tag',
+      'cornerTag',
+      'ad_tag',
+      'adTag',
+      'tag',
+    ]);
+
     _SplashAdMediaType? mediaType;
     String? mediaUrl;
 
@@ -438,6 +517,14 @@ class _SplashPageState extends State<SplashPage> {
       targetUrl: targetUrl,
       skipAfterSeconds: skip.clamp(1, 30).toInt(),
       weight: weight,
+      title: title,
+      description: description,
+      brandName: brandName,
+      brandIconUrl: brandIconUrl,
+      ctaText: ctaText,
+      interactiveType: interactiveType,
+      cardImageUrl: cardImageUrl,
+      cornerTag: cornerTag,
     );
   }
 
@@ -676,9 +763,11 @@ class _SplashPageState extends State<SplashPage> {
     final apiUrl = mkwMobileSplashAdApiUrl.trim();
     if (apiUrl.isEmpty) return;
 
-    final statusUrl = apiUrl.contains('?')
-        ? '$apiUrl&action=status'
-        : '$apiUrl?action=status';
+    final platform = _platformParam;
+    final statusUrl = _withQuery(apiUrl, {
+      'action': 'status',
+      if (platform.isNotEmpty) 'platform': platform,
+    });
 
     _adRemoteCheckTimer?.cancel();
     _adRemoteCheckTimer = Timer.periodic(
@@ -872,12 +961,29 @@ class _SplashAdData {
   final int skipAfterSeconds;
   final int weight;
 
+  final String? title;
+  final String? description;
+  final String? brandName;
+  final String? brandIconUrl;
+  final String? ctaText;
+  final String? interactiveType;
+  final String? cardImageUrl;
+  final String? cornerTag;
+
   const _SplashAdData({
     required this.mediaType,
     required this.mediaUrl,
     required this.targetUrl,
     required this.skipAfterSeconds,
     this.weight = 1,
+    this.title,
+    this.description,
+    this.brandName,
+    this.brandIconUrl,
+    this.ctaText,
+    this.interactiveType,
+    this.cardImageUrl,
+    this.cornerTag,
   });
 }
 
@@ -905,7 +1011,8 @@ class _SplashAdOverlay extends StatefulWidget {
   State<_SplashAdOverlay> createState() => _SplashAdOverlayState();
 }
 
-class _SplashAdOverlayState extends State<_SplashAdOverlay> {
+class _SplashAdOverlayState extends State<_SplashAdOverlay>
+    with TickerProviderStateMixin {
   Player? _player;
   VideoController? _videoController;
   StreamSubscription<bool>? _completedSub;
@@ -916,22 +1023,254 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay> {
   bool _mediaReadyNotified = false;
   bool _mediaErrorNotified = false;
   bool _videoCompletedNotified = false;
+  bool _cardVisible = true;
   Timer? _loadTimeoutTimer;
 
+  // ─── 音频静音状态 ───────────────────────────────────────
+  bool _muted = mkwMobileSplashAdVideoMuted;
+
+  late final AnimationController _kenBurnsController;
+  late final AnimationController _hintController;
+
+  // ─── 传感器状态（摇一摇 / 翻转）────────────────────────
+
+  StreamSubscription<AccelerometerEvent>? _accelerometerSub;
+  bool _interactionTriggered = false;
+  bool _sensorReady = false;
+  int _shakeCount = 0;
+  DateTime? _lastShakeTime;
+  Timer? _flipConfirmTimer;
+  Timer? _sensorInitTimer;
+  bool? _initialIsPortrait;
+
+  static const double _shakeThresholdG = 1.8;
+  static const int _shakeRequiredCount = 3;
+  static const Duration _shakeCooldown = Duration(milliseconds: 500);
+
+  static const double _orientationAxisThreshold = 7.0;
+  static const double _orientationRatio = 1.3;
+  static const Duration _flipConfirmDuration = Duration(milliseconds: 300);
+
+  static const Duration _sensorWarmupDuration = Duration(milliseconds: 800);
+
   bool get _hasTarget => widget.ad.targetUrl.trim().isNotEmpty;
+
+  bool get _isVideoAd => widget.ad.mediaType == _SplashAdMediaType.video;
+
+  bool get _showPromoCard {
+    if (!_cardVisible) return false;
+    final hasTitle = widget.ad.title?.trim().isNotEmpty ?? false;
+    final hasDesc = widget.ad.description?.trim().isNotEmpty ?? false;
+    final hasBrand = widget.ad.brandName?.trim().isNotEmpty ?? false;
+    final hasCardImage = widget.ad.cardImageUrl?.trim().isNotEmpty ?? false;
+    return _hasTarget || hasTitle || hasDesc || hasBrand || hasCardImage;
+  }
+
+  bool get _isInteractiveAd {
+    final type = widget.ad.interactiveType?.trim().toLowerCase() ?? '';
+    return type.isNotEmpty && type != 'click' && type != 'tap';
+  }
+
+  String get _interactionMode {
+    final raw = (widget.ad.interactiveType ?? '').trim().toLowerCase();
+    if (raw == 'flip' ||
+        raw == 'rotate' ||
+        raw == 'turn' ||
+        raw == 'flip_phone') {
+      return 'flip';
+    }
+    if (raw == 'shake' || raw == 'shake_phone') {
+      return 'shake';
+    }
+    if (raw == 'slide' ||
+        raw == 'swipe' ||
+        raw == 'up' ||
+        raw == 'slide_up') {
+      return 'slide';
+    }
+    return 'click';
+  }
+
+  String get _hintTitle {
+    switch (_interactionMode) {
+      case 'flip':
+        return '翻转手机';
+      case 'shake':
+        return '摇一摇手机';
+      case 'slide':
+        return '上滑查看详情';
+      case 'click':
+      default:
+        final cta = widget.ad.ctaText?.trim();
+        if (cta != null && cta.isNotEmpty) return cta;
+        return '点击查看详情';
+    }
+  }
+
+  String get _hintSubtitle {
+    final desc = widget.ad.description?.trim();
+    if (desc != null && desc.isNotEmpty) return desc;
+    switch (_interactionMode) {
+      case 'flip':
+      case 'shake':
+      case 'slide':
+        return '跳转详情页或第三方应用';
+      case 'click':
+      default:
+        final title = widget.ad.title?.trim();
+        if (title != null && title.isNotEmpty) return title;
+        return '跳转详情页或第三方应用';
+    }
+  }
+
+  double get _skipProgress {
+    final total = widget.ad.skipAfterSeconds;
+    if (total <= 0) return 1.0;
+    final remain = widget.remainingSeconds.clamp(0, total);
+    return ((total - remain) / total).clamp(0.0, 1.0);
+  }
 
   @override
   void initState() {
     super.initState();
+    _kenBurnsController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 12),
+    );
+    _hintController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat();
     _setupMedia();
+    _startSensorDetection();
   }
 
   @override
   void dispose() {
     _loadTimeoutTimer?.cancel();
+    _stopSensorDetection();
+    _kenBurnsController.dispose();
+    _hintController.dispose();
     _disposeVideo();
     super.dispose();
   }
+
+  // ─── 静音控制 ──────────────────────────────────────────
+
+  void _toggleMute() {
+    final player = _player;
+    if (player == null) return;
+    setState(() => _muted = !_muted);
+    try {
+      player.setVolume(_muted ? 0 : 100);
+    } catch (_) {}
+  }
+
+  // ─── 传感器检测（摇一摇 / 翻转）────────────────────────
+
+  void _startSensorDetection() {
+    if (_sensorReady || _interactionTriggered) return;
+    if (!_hasTarget) return;
+
+    final mode = _interactionMode;
+    if (mode != 'flip' && mode != 'shake') return;
+
+    _sensorInitTimer?.cancel();
+    _sensorInitTimer = Timer(_sensorWarmupDuration, () {
+      if (!mounted || _interactionTriggered) return;
+      _sensorReady = true;
+      try {
+        _accelerometerSub = accelerometerEventStream(
+          samplingPeriod: SensorInterval.gameInterval,
+        ).listen(
+          _onAccelerometerEvent,
+          onError: (_) {},
+          cancelOnError: false,
+        );
+      } catch (_) {}
+    });
+  }
+
+  void _stopSensorDetection() {
+    _sensorInitTimer?.cancel();
+    _sensorInitTimer = null;
+    _flipConfirmTimer?.cancel();
+    _flipConfirmTimer = null;
+    _accelerometerSub?.cancel();
+    _accelerometerSub = null;
+    _sensorReady = false;
+  }
+
+  void _onAccelerometerEvent(AccelerometerEvent event) {
+    if (!mounted || _interactionTriggered || !_sensorReady) return;
+    switch (_interactionMode) {
+      case 'shake':
+        _handleShakeEvent(event);
+        break;
+      case 'flip':
+        _handleFlipEvent(event);
+        break;
+    }
+  }
+
+  void _handleShakeEvent(AccelerometerEvent event) {
+    final gX = event.x / 9.80665;
+    final gY = event.y / 9.80665;
+    final gZ = event.z / 9.80665;
+    final gForce = math.sqrt(gX * gX + gY * gY + gZ * gZ);
+
+    if (gForce < _shakeThresholdG) return;
+
+    final now = DateTime.now();
+    if (_lastShakeTime != null &&
+        now.difference(_lastShakeTime!) < _shakeCooldown) {
+      return;
+    }
+
+    _shakeCount++;
+    _lastShakeTime = now;
+
+    if (_shakeCount >= _shakeRequiredCount) {
+      _triggerSensorInteraction();
+    }
+  }
+
+  void _handleFlipEvent(AccelerometerEvent event) {
+    final absX = event.x.abs();
+    final absY = event.y.abs();
+
+    final isPortrait =
+        absY > _orientationAxisThreshold && absY > absX * _orientationRatio;
+    final isLandscape =
+        absX > _orientationAxisThreshold && absX > absY * _orientationRatio;
+
+    if (_initialIsPortrait == null) {
+      if (isPortrait || isLandscape) {
+        _initialIsPortrait = isPortrait;
+      }
+      return;
+    }
+
+    if (_initialIsPortrait == true && isLandscape) {
+      _flipConfirmTimer ??= Timer(_flipConfirmDuration, () {
+        if (mounted && !_interactionTriggered) {
+          _triggerSensorInteraction();
+        }
+      });
+    } else if (!isLandscape) {
+      _flipConfirmTimer?.cancel();
+      _flipConfirmTimer = null;
+    }
+  }
+
+  void _triggerSensorInteraction() {
+    if (_interactionTriggered) return;
+    _interactionTriggered = true;
+    _stopSensorDetection();
+    _handleTapAd();
+  }
+
+  // ─── 媒体加载 ──────────────────────────────────────────
 
   void _disposeVideo() {
     _completedSub?.cancel();
@@ -952,6 +1291,7 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay> {
 
   void _setupMedia() {
     _loadTimeoutTimer?.cancel();
+    _kenBurnsController.reset();
 
     final timeoutMillis = widget.ad.mediaType == _SplashAdMediaType.video
         ? mkwMobileSplashAdVideoLoadTimeoutMillis
@@ -1001,7 +1341,8 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay> {
       }
     });
 
-    player.setVolume(mkwMobileSplashAdVideoMuted ? 0 : 100);
+    // 用 _muted 状态初始化音量
+    player.setVolume(_muted ? 0 : 100);
     player.open(
       Media(
         url,
@@ -1018,6 +1359,9 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay> {
     if (!mounted || _mediaReadyNotified || _mediaErrorNotified) return;
     _mediaReadyNotified = true;
     _loadTimeoutTimer?.cancel();
+    if (!_kenBurnsController.isAnimating) {
+      _kenBurnsController.forward(from: 0);
+    }
     widget.onMediaReady();
   }
 
@@ -1033,10 +1377,105 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay> {
     if (raw.isEmpty) return;
     final uri = Uri.tryParse(raw);
     if (uri == null) return;
+    _stopSensorDetection();
+    try {
+      await _player?.pause();
+    } catch (_) {}
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {}
   }
+
+  void _showAdInfoSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF121A2A),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        final brand = widget.ad.brandName?.trim();
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text(
+                      '广告信息',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '广告主：${brand?.isNotEmpty == true ? brand! : '合作品牌'}',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '展示类型：开屏广告',
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: widget.skippable
+                      ? OutlinedButton(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            widget.onSkip();
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.25),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text('关闭广告'),
+                        )
+                      : FilledButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: const Color(0xFF0B1F3A),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text('我知道了'),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ─── 构建 ────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -1048,99 +1487,36 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay> {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _hasTarget ? _handleTapAd : null,
-            child: _buildMedia(),
+            onVerticalDragEnd: (details) {
+              if (_hasTarget && (details.primaryVelocity ?? 0) < -280) {
+                _handleTapAd();
+              }
+            },
+            child: _buildMediaWithKenBurns(),
           ),
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topRight,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: GestureDetector(
-                  onTap: widget.skippable ? widget.onSkip : null,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.25),
-                      ),
-                    ),
-                    child: Text(
-                      widget.skippable
-                          ? '跳过'
-                          : '跳过 ${widget.remainingSeconds}s',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (_hasTarget)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 44,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.28),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.touch_app_rounded,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                      SizedBox(width: 6),
-                      Text(
-                        '点击跳转',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          Positioned(
-            left: 12,
-            bottom: 12,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: const Text(
-                '广告',
-                style: TextStyle(color: Colors.white70, fontSize: 10),
-              ),
-            ),
-          ),
+          _buildTopGradient(),
+          _buildBottomGradient(),
+          _buildTopBar(),
+          _buildBottomHint(),
+          if (_showPromoCard) _buildPromoCardPositioned(),
+          _buildAdBadgePositioned(),
         ],
       ),
+    );
+  }
+
+  Widget _buildMediaWithKenBurns() {
+    return AnimatedBuilder(
+      animation: _kenBurnsController,
+      builder: (context, child) {
+        final t = Curves.easeOutCubic.transform(_kenBurnsController.value);
+        return Transform.scale(
+          scale: 1.0 + 0.045 * t,
+          alignment: Alignment.center,
+          child: child,
+        );
+      },
+      child: _buildMedia(),
     );
   }
 
@@ -1215,6 +1591,845 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay> {
         controller: controller,
         fit: BoxFit.cover,
         controls: NoVideoControls,
+      ),
+    );
+  }
+
+  // ─── 大厂风格广告 UI ───────────────────────────────────
+
+  Widget _buildTopGradient() {
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.black.withValues(alpha: 0.55),
+              Colors.black.withValues(alpha: 0.12),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.16, 0.32],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomGradient() {
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.16),
+              Colors.black.withValues(alpha: 0.80),
+            ],
+            stops: const [0.0, 0.45, 1.0],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _buildTopLeftBrand(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_isInteractiveAd) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.38),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: const Text(
+                            '互动广告',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      _buildSkipButton(),
+                    ],
+                  ),
+                ],
+              ),
+              // 视频广告：喇叭按钮（跳过按钮下方）
+              if (_isVideoAd) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: _buildMuteButton(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMuteButton() {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleMute,
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.42),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.22),
+          ),
+        ),
+        child: Icon(
+          _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+          color: Colors.white,
+          size: 20,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopLeftBrand() {
+    final brandName = widget.ad.brandName?.trim();
+    final iconUrl = widget.ad.brandIconUrl?.trim();
+    final tag = widget.ad.cornerTag?.trim();
+    final hasBrand = (brandName != null && brandName.isNotEmpty) ||
+        (iconUrl != null && iconUrl.startsWith('http'));
+    if (!hasBrand && (tag == null || tag.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 160),
+      padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.38),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (iconUrl != null && iconUrl.startsWith('http'))
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.network(
+                iconUrl,
+                width: 22,
+                height: 22,
+                fit: BoxFit.cover,
+                headers: _browserHeaders(
+                  accept: _imageAcceptHeader(),
+                  referer: _originFromUrl(iconUrl),
+                ),
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+            )
+          else
+            const Icon(
+              Icons.play_circle_fill_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              brandName?.isNotEmpty == true
+                  ? brandName!
+                  : (tag?.isNotEmpty == true ? tag! : '品牌广告'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSkipButton() {
+    final skippable = widget.skippable;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: skippable ? widget.onSkip : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        constraints: const BoxConstraints(minWidth: 64, minHeight: 34),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: skippable ? 0.58 : 0.42),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: skippable ? 0.38 : 0.22),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!skippable) ...[
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  value: _skipProgress,
+                  color: Colors.white,
+                  backgroundColor: Colors.white.withValues(alpha: 0.2),
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              skippable ? '跳过' : '${widget.remainingSeconds}s',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: skippable ? 1.0 : 0.9),
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
+              ),
+            ),
+            if (skippable) ...[
+              const SizedBox(width: 2),
+              const Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 11,
+                color: Colors.white,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomHint() {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            0,
+            _showPromoCard ? 132 : 20,
+            22,
+          ),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: _buildInteractiveHint(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInteractiveHint() {
+    switch (_interactionMode) {
+      case 'flip':
+        return _buildFlipHint();
+      case 'shake':
+        return _buildShakeHint();
+      case 'slide':
+        return _buildSlideHint();
+      case 'click':
+      default:
+        return _buildClickHint();
+    }
+  }
+
+  Widget _buildFlipHint() {
+    return AnimatedBuilder(
+      animation: _hintController,
+      builder: (context, _) {
+        final t = _hintController.value;
+        final wave = math.sin(t * math.pi * 2);
+        final flipAngle = wave * 0.22;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 58,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Opacity(
+                    opacity: 0.65 + 0.35 * wave.abs(),
+                    child: Transform.translate(
+                      offset: Offset(-4 * wave, 0),
+                      child: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: Colors.white70,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, 0.0015)
+                      ..rotateY(flipAngle),
+                    child: Container(
+                      width: 38,
+                      height: 58,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.white, width: 2.2),
+                        color: Colors.white.withValues(alpha: 0.08),
+                      ),
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 10,
+                        height: 2,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          borderRadius: BorderRadius.circular(1),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Opacity(
+                    opacity: 0.65 + 0.35 * (1 - wave.abs()),
+                    child: Transform.translate(
+                      offset: Offset(4 * wave, 0),
+                      child: const Icon(
+                        Icons.arrow_forward_rounded,
+                        color: Colors.white70,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _hintTitle,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.6,
+                shadows: [
+                  Shadow(
+                    color: Colors.black54,
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _hintSubtitle,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.82),
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0.3,
+                shadows: const [
+                  Shadow(
+                    color: Colors.black54,
+                    blurRadius: 6,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSlideHint() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedBuilder(
+          animation: _hintController,
+          builder: (context, _) {
+            final t = _hintController.value;
+            final offsetY = -5 + 5 * math.sin(t * math.pi * 2);
+            return Transform.translate(
+              offset: Offset(0, offsetY),
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.14),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.keyboard_arrow_up_rounded,
+                  color: Colors.white,
+                  size: 30,
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        Text(
+          _hintTitle,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.5,
+            shadows: [
+              Shadow(
+                color: Colors.black54,
+                blurRadius: 8,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _hintSubtitle,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.82),
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            shadows: const [
+              Shadow(
+                color: Colors.black54,
+                blurRadius: 6,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildShakeHint() {
+    return AnimatedBuilder(
+      animation: _hintController,
+      builder: (context, _) {
+        final t = _hintController.value;
+        final angle = math.sin(t * math.pi * 4) * 0.14;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Transform.rotate(
+              angle: angle,
+              alignment: Alignment.center,
+              child: Container(
+                width: 44,
+                height: 58,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: Colors.white, width: 2.2),
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.vibration_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _hintTitle,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+                shadows: [
+                  Shadow(
+                    color: Colors.black54,
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _hintSubtitle,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.82),
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                shadows: const [
+                  Shadow(
+                    color: Colors.black54,
+                    blurRadius: 6,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildClickHint() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _hasTarget ? _handleTapAd : null,
+          child: AnimatedBuilder(
+            animation: _hintController,
+            builder: (context, _) {
+              final t = _hintController.value;
+              final pulse = 0.5 - 0.5 * math.cos(t * math.pi * 2);
+              return Transform.scale(
+                scale: 1.0 + 0.03 * pulse,
+                child: Opacity(
+                  opacity: _hasTarget ? 1.0 : 0.55,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.25),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                        BoxShadow(
+                          color: Colors.white.withValues(alpha: 0.18 * pulse),
+                          blurRadius: 24,
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _hintTitle,
+                          style: const TextStyle(
+                            color: Color(0xFF0B1F3A),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        const Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 17,
+                          color: Color(0xFF0B1F3A),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          _hintSubtitle,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.82),
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            shadows: const [
+              Shadow(
+                color: Colors.black54,
+                blurRadius: 6,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPromoCardPositioned() {
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    return Positioned(
+      right: 12,
+      bottom: bottomInset + 86,
+      child: _buildPromoCard(),
+    );
+  }
+
+  Widget _buildPromoCard() {
+    final cardTitle = (widget.ad.title?.trim().isNotEmpty == true)
+        ? widget.ad.title!.trim()
+        : (widget.ad.ctaText?.trim().isNotEmpty == true
+            ? widget.ad.ctaText!.trim()
+            : '查看详情');
+    final imageUrl = widget.ad.cardImageUrl?.trim();
+    final hasImage = imageUrl != null && imageUrl.startsWith('http');
+
+    return GestureDetector(
+      onTap: _hasTarget ? _handleTapAd : null,
+      child: SizedBox(
+        width: 104,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.28),
+                  width: 1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+                color: const Color(0xFF1A2438),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AspectRatio(
+                    aspectRatio: 1.0,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (hasImage)
+                          Image.network(
+                            imageUrl,
+                            fit: BoxFit.cover,
+                            headers: _browserHeaders(
+                              accept: _imageAcceptHeader(),
+                              referer: _originFromUrl(imageUrl),
+                            ),
+                            errorBuilder: (_, __, ___) =>
+                                _defaultCardPlaceholder(),
+                          )
+                        else
+                          _defaultCardPlaceholder(),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: 0.55),
+                              ],
+                              stops: const [0.55, 1.0],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF3A2A14), Color(0xFF24180B)],
+                      ),
+                    ),
+                    child: Text(
+                      cardTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFFFD98A),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              right: -6,
+              top: -6,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _cardVisible = false),
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.62),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 13,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _defaultCardPlaceholder() {
+    final iconUrl = widget.ad.brandIconUrl?.trim();
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1E88E5), Color(0xFF0D47A1)],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: (iconUrl != null && iconUrl.startsWith('http'))
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.network(
+                iconUrl,
+                width: 40,
+                height: 40,
+                fit: BoxFit.cover,
+                headers: _browserHeaders(
+                  accept: _imageAcceptHeader(),
+                  referer: _originFromUrl(iconUrl),
+                ),
+              ),
+            )
+          : const Icon(
+              Icons.touch_app_rounded,
+              color: Colors.white,
+              size: 34,
+            ),
+    );
+  }
+
+  Widget _buildAdBadgePositioned() {
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    return Positioned(
+      left: 12,
+      bottom: bottomInset + 12,
+      child: _buildAdBadge(),
+    );
+  }
+
+  Widget _buildAdBadge() {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _showAdInfoSheet,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.18),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              '广告',
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 3),
+            Icon(
+              Icons.info_outline_rounded,
+              size: 11,
+              color: Colors.white.withValues(alpha: 0.7),
+            ),
+          ],
+        ),
       ),
     );
   }
