@@ -1864,12 +1864,7 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay>
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            0,
-            _showPromoCard ? 132 : 20,
-            22,
-          ),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           child: Align(
             alignment: Alignment.bottomCenter,
             child: _buildInteractiveHint(),
@@ -2223,7 +2218,7 @@ class _SplashAdOverlayState extends State<_SplashAdOverlay>
     final bottomInset = MediaQuery.of(context).padding.bottom;
     return Positioned(
       right: 12,
-      bottom: bottomInset + 86,
+      bottom: bottomInset + 132,
       child: _buildPromoCard(),
     );
   }
