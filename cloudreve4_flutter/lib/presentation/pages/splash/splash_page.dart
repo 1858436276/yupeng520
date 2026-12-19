@@ -96,6 +96,7 @@ class _SplashPageState extends State<SplashPage> {
   Timer? _adTimer;
   Timer? _adAutoCloseTimer;
   Timer? _adMaxDurationTimer;
+  Timer? _adRemoteCheckTimer;
   Completer<void>? _adDismissCompleter;
   Future<void>? _adLoadFuture;
   bool _adAbandoned = false;
@@ -224,6 +225,8 @@ class _SplashPageState extends State<SplashPage> {
   // ─── 广告加载与状态 ─────────────────────────────────────────
 
   void _resetAd() {
+    _stopRemoteAdCheck();
+
     _adTimer?.cancel();
     _adTimer = null;
     _adAutoCloseTimer?.cancel();
@@ -290,14 +293,20 @@ class _SplashPageState extends State<SplashPage> {
         decoded = jsonDecode(decoded);
       }
 
+      if (decoded is Map) {
+        final topMap = Map<String, dynamic>.from(decoded);
+        final enabled = _parseBool(topMap, 'enabled');
+        if (enabled == false) {
+          return;
+        }
+      }
+
       final ads = _extractAds(decoded);
       if (ads.isNotEmpty) {
         _showAd(_pickWeightedAd(ads));
         return;
       }
-    } catch (_) {
-      // 接口失败静默降级。
-    }
+    } catch (_) {}
 
     _showStaticAdIfAvailable(staticImage, staticVideo);
   }
@@ -337,6 +346,9 @@ class _SplashPageState extends State<SplashPage> {
   }
 
   _SplashAdData? _parseAdMap(Map<String, dynamic> map) {
+    final entryEnabled = _parseBool(map, 'enabled');
+    if (entryEnabled == false) return null;
+
     final typeRaw = _firstString(map, const [
       'media_type',
       'mediaType',
@@ -507,6 +519,7 @@ class _SplashPageState extends State<SplashPage> {
     }
 
     setState(() => _adVisible = true);
+    _startRemoteAdCheck();
   }
 
   void _onAdMediaReady() {
@@ -575,6 +588,8 @@ class _SplashPageState extends State<SplashPage> {
   }
 
   void _dismissAd() {
+    _stopRemoteAdCheck();
+
     _adTimer?.cancel();
     _adTimer = null;
     _adAutoCloseTimer?.cancel();
@@ -642,6 +657,68 @@ class _SplashPageState extends State<SplashPage> {
       }
     }
     return null;
+  }
+
+  bool? _parseBool(Map<String, dynamic> data, String key) {
+    final v = data[key];
+    if (v is bool) return v;
+    if (v is String) {
+      final s = v.toLowerCase().trim();
+      if (s == 'true' || s == '1' || s == 'yes' || s == 'on') return true;
+      if (s == 'false' || s == '0' || s == 'no' || s == 'off') return false;
+    }
+    if (v is num) return v != 0;
+    return null;
+  }
+
+  void _startRemoteAdCheck() {
+    if (!_useMobileSplash || !mkwMobileSplashAdEnabled) return;
+    final apiUrl = mkwMobileSplashAdApiUrl.trim();
+    if (apiUrl.isEmpty) return;
+
+    final statusUrl = apiUrl.contains('?')
+        ? '$apiUrl&action=status'
+        : '$apiUrl?action=status';
+
+    _adRemoteCheckTimer?.cancel();
+    _adRemoteCheckTimer = Timer.periodic(
+      const Duration(milliseconds: 1500),
+      (_) async {
+        try {
+          final dio = Dio();
+          final response = await dio.get<dynamic>(
+            statusUrl,
+            options: Options(
+              responseType: ResponseType.json,
+              receiveTimeout: const Duration(seconds: 2),
+              sendTimeout: const Duration(seconds: 2),
+              followRedirects: true,
+              headers: _browserHeaders(
+                accept: _jsonAcceptHeader,
+                referer: _originFromUrl(statusUrl),
+              ),
+            ),
+          );
+
+          dynamic data = response.data;
+          if (data is String && data.isNotEmpty) {
+            data = jsonDecode(data);
+          }
+          if (data is Map) {
+            final map = Map<String, dynamic>.from(data);
+            final enabled = _parseBool(map, 'enabled');
+            if (enabled == false && mounted && _adVisible) {
+              _dismissAd();
+            }
+          }
+        } catch (_) {}
+      },
+    );
+  }
+
+  void _stopRemoteAdCheck() {
+    _adRemoteCheckTimer?.cancel();
+    _adRemoteCheckTimer = null;
   }
 
   // ─── 原有启动资源准备 ───────────────────────────────────────
