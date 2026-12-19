@@ -134,6 +134,9 @@ dependencies:
   drift_flutter: ^0.2.4
   sqlite3_flutter_libs: ^0.5.28
 
+  # 开屏广告交互（摇一摇 / 翻转手机）
+  sensors_plus: ^6.1.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
