@@ -1,8 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../mkw_packager/generated/mobile_splash_config.dart';
 import '../../../router/app_router.dart';
@@ -13,18 +19,54 @@ import '../../../services/storage_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sync_provider.dart';
 
-/// Startup page.
-///
-/// Mobile behavior:
-/// - If the packager selected a custom splash image, that image is shown as the
-///   full-screen background. The same branded UI layer (logo, title, subtitle,
-///   rings, status pill, studio signature) is drawn on top of it, so both
-///   modes share an identical layout.
-/// - Custom image can come from a network URL or a bundled asset, with a
-///   graceful fallback chain: network -> asset -> default gradient.
-/// - If no custom picture exists, a simple branded fallback is shown.
-///
-/// Desktop behavior stays compact and does not show the mobile splash artwork.
+// ═══════════════ 浏览器请求头工具 ═══════════════
+
+String _browserUserAgent() {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    return 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) '
+        'AppleWebKit/605.1.15 (KHTML, like Gecko) '
+        'Version/17.5 Mobile/15E148 Safari/604.1';
+  }
+  return 'Mozilla/5.0 (Linux; Android 14; Pixel 8) '
+      'AppleWebKit/537.36 (KHTML, like Gecko) '
+      'Chrome/124.0.0.0 Mobile Safari/537.36';
+}
+
+String _originFromUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) return '';
+  final port = uri.hasPort ? ':${uri.port}' : '';
+  return '${uri.scheme}://${uri.host}$port/';
+}
+
+Map<String, String> _browserHeaders({
+  required String accept,
+  String? referer,
+}) {
+  final headers = <String, String>{
+    'User-Agent': _browserUserAgent(),
+    'Accept': accept,
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    'Cache-Control': 'no-cache',
+    'Pragma': 'no-cache',
+  };
+  if (referer != null && referer.trim().isNotEmpty) {
+    headers['Referer'] = referer.trim();
+  }
+  return headers;
+}
+
+String _imageAcceptHeader() {
+  return 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
+}
+
+String _videoAcceptHeader() {
+  return 'video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,'
+      'audio/*;q=0.6,*/*;q=0.5';
+}
+
+const String _jsonAcceptHeader = 'application/json, text/plain, */*';
+
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
@@ -33,13 +75,8 @@ class SplashPage extends StatefulWidget {
 }
 
 class _SplashPageState extends State<SplashPage> {
-  /// 是否强制移动端每次启动都展示开屏页（忽略打包配置里的“启用开屏”开关）。
   static const bool _forceShowMobileSplash = true;
-
-  /// 开屏保底时长（含退场动画），不小于 4 秒。
   static const Duration _minimumSplashDuration = Duration(seconds: 4);
-
-  /// 退场动画时长，用于计算“保底时长 - 退场”后还给加载阶段留多少时间。
   static const Duration _exitAnimationDuration = Duration(milliseconds: 500);
 
   double _progress = 0.04;
@@ -48,15 +85,26 @@ class _SplashPageState extends State<SplashPage> {
   bool _initializing = false;
   bool _exiting = false;
 
+  // ─── 开屏广告状态 ───────────────────────────────────────────
+
+  _SplashAdData? _adData;
+  bool _adVisible = false;
+  bool _adSkippable = false;
+  bool _adMediaReady = false;
+  bool _adVideoCompleted = false;
+  int _adRemainingSeconds = 0;
+  Timer? _adTimer;
+  Timer? _adAutoCloseTimer;
+  Timer? _adMaxDurationTimer;
+  Completer<void>? _adDismissCompleter;
+  Future<void>? _adLoadFuture;
+  bool _adAbandoned = false;
+
   bool get _useMobileSplash {
-    if (kIsWeb) {
-      return false;
-    }
+    if (kIsWeb) return false;
     final isMobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
-    if (!isMobile) {
-      return false;
-    }
+    if (!isMobile) return false;
     return _forceShowMobileSplash || mkwMobileSplashEnabled;
   }
 
@@ -79,22 +127,26 @@ class _SplashPageState extends State<SplashPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _initApp();
-      }
+      if (mounted) _initApp();
     });
   }
 
+  @override
+  void dispose() {
+    _resetAd();
+    super.dispose();
+  }
+
   Future<void> _initApp() async {
-    if (_initializing) {
-      return;
-    }
+    if (_initializing) return;
     _initializing = true;
 
     final startedAt = DateTime.now();
     final navigator = Navigator.of(context);
     final authProvider = context.read<AuthProvider>();
     final syncProvider = context.read<SyncProvider>();
+
+    _resetAd();
 
     if (mounted) {
       setState(() {
@@ -106,6 +158,8 @@ class _SplashPageState extends State<SplashPage> {
     }
 
     try {
+      _startAdLoading();
+
       await _prepareMobileResources();
 
       await _setProgress(0.34, '正在初始化服务器');
@@ -119,16 +173,12 @@ class _SplashPageState extends State<SplashPage> {
       await _setProgress(0.52, '正在初始化网络服务');
       await ApiService.instance.init();
 
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
 
       await _setProgress(0.70, '正在检查登录状态');
       await authProvider.init();
 
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
 
       if (authProvider.isAuthenticated) {
         await _setProgress(0.86, '正在恢复同步状态');
@@ -140,29 +190,26 @@ class _SplashPageState extends State<SplashPage> {
       }
 
       await _setProgress(1.0, '加载完成，正在进入');
+
+      await _waitForAdBeforeExit();
+
       await _waitForMinimumSplashDuration(
         startedAt,
         beforeExit: _exitAnimationDuration,
       );
 
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
 
-      // 触发退场动画，再跳转，避免硬切。
       setState(() => _exiting = true);
       await Future<void>.delayed(_exitAnimationDuration);
 
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
       navigator.pushReplacementNamed(
         authProvider.isAuthenticated ? RouteNames.home : RouteNames.login,
       );
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
+      _dismissAd();
       setState(() {
         _progress = 1.0;
         _status = '启动遇到问题';
@@ -174,31 +221,449 @@ class _SplashPageState extends State<SplashPage> {
     }
   }
 
+  // ─── 广告加载与状态 ─────────────────────────────────────────
+
+  void _resetAd() {
+    _adTimer?.cancel();
+    _adTimer = null;
+    _adAutoCloseTimer?.cancel();
+    _adAutoCloseTimer = null;
+    _adMaxDurationTimer?.cancel();
+    _adMaxDurationTimer = null;
+
+    if (_adDismissCompleter != null && !_adDismissCompleter!.isCompleted) {
+      _adDismissCompleter!.complete();
+    }
+
+    _adDismissCompleter = null;
+    _adData = null;
+    _adVisible = false;
+    _adSkippable = false;
+    _adMediaReady = false;
+    _adVideoCompleted = false;
+    _adRemainingSeconds = 0;
+    _adLoadFuture = null;
+    _adAbandoned = false;
+  }
+
+  void _startAdLoading() {
+    if (!_useMobileSplash) return;
+    if (!mkwMobileSplashAdEnabled) return;
+    _adAbandoned = false;
+    _adLoadFuture = _loadSplashAd();
+  }
+
+  Future<void> _loadSplashAd() async {
+    final apiUrl = mkwMobileSplashAdApiUrl.trim();
+    final staticImage = mkwMobileSplashAdImageUrl.trim();
+    final staticVideo = mkwMobileSplashAdVideoUrl.trim();
+
+    if (apiUrl.isEmpty) {
+      _showStaticAdIfAvailable(staticImage, staticVideo);
+      return;
+    }
+
+    try {
+      final timeoutMillis = mkwMobileSplashAdFetchTimeoutMillis > 0
+          ? mkwMobileSplashAdFetchTimeoutMillis
+          : 1500;
+
+      final dio = Dio();
+      final response = await dio
+          .get<dynamic>(
+            apiUrl,
+            options: Options(
+              responseType: ResponseType.json,
+              receiveTimeout: Duration(milliseconds: timeoutMillis),
+              sendTimeout: Duration(milliseconds: timeoutMillis),
+              followRedirects: true,
+              headers: _browserHeaders(
+                accept: _jsonAcceptHeader,
+                referer: _originFromUrl(apiUrl),
+              ),
+            ),
+          )
+          .timeout(Duration(milliseconds: timeoutMillis + 250));
+
+      dynamic decoded = response.data;
+      if (decoded is String && decoded.isNotEmpty) {
+        decoded = jsonDecode(decoded);
+      }
+
+      final ads = _extractAds(decoded);
+      if (ads.isNotEmpty) {
+        _showAd(_pickWeightedAd(ads));
+        return;
+      }
+    } catch (_) {
+      // 接口失败静默降级。
+    }
+
+    _showStaticAdIfAvailable(staticImage, staticVideo);
+  }
+
+  List<_SplashAdData> _extractAds(dynamic decoded) {
+    final result = <_SplashAdData>[];
+
+    void collect(dynamic node) {
+      if (node == null) return;
+
+      if (node is List) {
+        for (final item in node) {
+          collect(item);
+        }
+        return;
+      }
+
+      if (node is Map) {
+        final map = Map<String, dynamic>.from(node);
+        final ad = _parseAdMap(map);
+        if (ad != null) {
+          result.add(ad);
+          return;
+        }
+
+        for (final key in const ['data', 'result', 'ads', 'items', 'list']) {
+          final nested = map[key];
+          if (nested is List || nested is Map) {
+            collect(nested);
+          }
+        }
+      }
+    }
+
+    collect(decoded);
+    return result;
+  }
+
+  _SplashAdData? _parseAdMap(Map<String, dynamic> map) {
+    final typeRaw = _firstString(map, const [
+      'media_type',
+      'mediaType',
+      'type',
+      'ad_type',
+      'adType',
+    ])?.toLowerCase();
+
+    final imageUrl = _firstString(map, const [
+      'image_url',
+      'imageUrl',
+      'image',
+      'pic',
+      'url',
+      'img',
+    ]);
+
+    final videoUrl = _firstString(map, const [
+      'video_url',
+      'videoUrl',
+      'video',
+      'mp4',
+      'media_url',
+      'mediaUrl',
+    ]);
+
+    final targetUrl = _firstString(map, const [
+          'target_url',
+          'targetUrl',
+          'link',
+          'click_url',
+          'clickUrl',
+          'action',
+          'redirect',
+          'jump_url',
+          'jumpUrl',
+        ]) ??
+        '';
+
+    final skip = _firstInt(map, const [
+          'skip_after',
+          'skipAfter',
+          'duration',
+          'display_seconds',
+          'seconds',
+        ]) ??
+        mkwMobileSplashAdSkipAfterSeconds;
+
+    final weightRaw = _firstInt(map, const ['weight', 'priority', 'score']);
+    final weight = (weightRaw == null || weightRaw <= 0) ? 1 : weightRaw;
+
+    _SplashAdMediaType? mediaType;
+    String? mediaUrl;
+
+    if (typeRaw == 'video' || typeRaw == 'mp4') {
+      if (videoUrl != null && videoUrl.startsWith('http')) {
+        mediaType = _SplashAdMediaType.video;
+        mediaUrl = videoUrl;
+      } else if (imageUrl != null && imageUrl.startsWith('http')) {
+        mediaType = _SplashAdMediaType.image;
+        mediaUrl = imageUrl;
+      }
+    } else if (typeRaw == 'image' ||
+        typeRaw == 'img' ||
+        typeRaw == 'picture') {
+      if (imageUrl != null && imageUrl.startsWith('http')) {
+        mediaType = _SplashAdMediaType.image;
+        mediaUrl = imageUrl;
+      }
+    } else {
+      if (videoUrl != null && videoUrl.startsWith('http')) {
+        mediaType = _SplashAdMediaType.video;
+        mediaUrl = videoUrl;
+      } else if (imageUrl != null && imageUrl.startsWith('http')) {
+        mediaType = _isVideoUrl(imageUrl)
+            ? _SplashAdMediaType.video
+            : _SplashAdMediaType.image;
+        mediaUrl = imageUrl;
+      }
+    }
+
+    if (mediaType == null || mediaUrl == null) return null;
+
+    return _SplashAdData(
+      mediaType: mediaType,
+      mediaUrl: mediaUrl,
+      targetUrl: targetUrl,
+      skipAfterSeconds: skip.clamp(1, 30).toInt(),
+      weight: weight,
+    );
+  }
+
+  _SplashAdData _pickWeightedAd(List<_SplashAdData> ads) {
+    final total = ads.fold<int>(0, (sum, ad) => sum + ad.weight);
+    if (total <= 0) return ads.first;
+
+    final random = math.Random();
+    var roll = random.nextInt(total);
+    for (final ad in ads) {
+      roll -= ad.weight;
+      if (roll < 0) return ad;
+    }
+    return ads.last;
+  }
+
+  void _showStaticAdIfAvailable(String staticImage, String staticVideo) {
+    if (staticImage.isNotEmpty && staticImage.startsWith('http')) {
+      _showAd(
+        _SplashAdData(
+          mediaType: _isVideoUrl(staticImage)
+              ? _SplashAdMediaType.video
+              : _SplashAdMediaType.image,
+          mediaUrl: staticImage,
+          targetUrl: mkwMobileSplashAdTargetUrl.trim(),
+          skipAfterSeconds: mkwMobileSplashAdSkipAfterSeconds,
+        ),
+      );
+      return;
+    }
+
+    if (staticVideo.isNotEmpty && staticVideo.startsWith('http')) {
+      _showAd(
+        _SplashAdData(
+          mediaType: _SplashAdMediaType.video,
+          mediaUrl: staticVideo,
+          targetUrl: mkwMobileSplashAdTargetUrl.trim(),
+          skipAfterSeconds: mkwMobileSplashAdSkipAfterSeconds,
+        ),
+      );
+    }
+  }
+
+  bool _isVideoUrl(String url) {
+    final lower = url.toLowerCase().split('?').first;
+    return lower.endsWith('.mp4') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.m3u8') ||
+        lower.endsWith('.mkv');
+  }
+
+  void _showAd(_SplashAdData ad) {
+    if (!mounted || _adAbandoned) return;
+
+    _adTimer?.cancel();
+    _adTimer = null;
+    _adAutoCloseTimer?.cancel();
+    _adAutoCloseTimer = null;
+    _adMaxDurationTimer?.cancel();
+    _adMaxDurationTimer = null;
+
+    if (_adDismissCompleter != null && !_adDismissCompleter!.isCompleted) {
+      _adDismissCompleter!.complete();
+    }
+
+    _adDismissCompleter = Completer<void>();
+    _adData = ad;
+    _adSkippable = false;
+    _adMediaReady = false;
+    _adVideoCompleted = false;
+    _adRemainingSeconds = ad.skipAfterSeconds;
+
+    final maxMillis = mkwMobileSplashAdMaxDurationMillis;
+    if (maxMillis > 0) {
+      _adMaxDurationTimer = Timer(Duration(milliseconds: maxMillis), () {
+        if (mounted && _adVisible) _dismissAd();
+      });
+    }
+
+    setState(() => _adVisible = true);
+  }
+
+  void _onAdMediaReady() {
+    if (!mounted || _adData == null || !_adVisible) return;
+    if (_adMediaReady) return;
+
+    _adMediaReady = true;
+    if (_adTimer != null) return;
+
+    _adTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      if (_adRemainingSeconds > 1) {
+        setState(() => _adRemainingSeconds--);
+        return;
+      }
+
+      timer.cancel();
+      _adTimer = null;
+
+      setState(() {
+        _adRemainingSeconds = 0;
+        _adSkippable = true;
+      });
+
+      final ad = _adData;
+      if (ad == null) return;
+
+      if (ad.mediaType == _SplashAdMediaType.video) {
+        if (_adVideoCompleted) {
+          _dismissAd();
+        }
+      } else {
+        final autoClose = mkwMobileSplashAdAutoCloseAfterSkippableSeconds;
+        if (autoClose <= 0) {
+          _dismissAd();
+        } else {
+          _adAutoCloseTimer?.cancel();
+          _adAutoCloseTimer = Timer(Duration(seconds: autoClose), () {
+            if (mounted && _adVisible) _dismissAd();
+          });
+        }
+      }
+    });
+  }
+
+  void _onAdMediaError() {
+    _dismissAd();
+  }
+
+  void _onAdVideoCompleted() {
+    if (!mounted) return;
+    _adVideoCompleted = true;
+
+    if (_adSkippable) {
+      _dismissAd();
+    }
+  }
+
+  void _onSkipAdPressed() {
+    if (!_adSkippable) return;
+    _dismissAd();
+  }
+
+  void _dismissAd() {
+    _adTimer?.cancel();
+    _adTimer = null;
+    _adAutoCloseTimer?.cancel();
+    _adAutoCloseTimer = null;
+    _adMaxDurationTimer?.cancel();
+    _adMaxDurationTimer = null;
+
+    if (_adDismissCompleter != null && !_adDismissCompleter!.isCompleted) {
+      _adDismissCompleter!.complete();
+    }
+
+    if (mounted && _adVisible) {
+      setState(() {
+        _adVisible = false;
+        _adSkippable = false;
+        _adRemainingSeconds = 0;
+      });
+    } else {
+      _adVisible = false;
+    }
+  }
+
+  Future<void> _waitForAdBeforeExit() async {
+    if (!_useMobileSplash || !mkwMobileSplashAdEnabled) return;
+
+    final adFuture = _adLoadFuture;
+    if (adFuture == null) return;
+
+    try {
+      await adFuture.timeout(
+        Duration(milliseconds: mkwMobileSplashAdFetchTimeoutMillis + 300),
+      );
+    } catch (_) {
+      _adAbandoned = true;
+      _dismissAd();
+      return;
+    }
+
+    final completer = _adDismissCompleter;
+    if (completer != null && !completer.isCompleted) {
+      await completer.future;
+    }
+  }
+
+  String? _firstString(Map<String, dynamic> data, List<String> keys) {
+    for (final key in keys) {
+      final value = data[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+      if (value != null && value is! Map && value is! List) {
+        final text = value.toString().trim();
+        if (text.isNotEmpty) return text;
+      }
+    }
+    return null;
+  }
+
+  int? _firstInt(Map<String, dynamic> data, List<String> keys) {
+    for (final key in keys) {
+      final value = data[key];
+      if (value is int) return value;
+      if (value is num) return value.toInt();
+      if (value is String) {
+        final parsed = int.tryParse(value.trim());
+        if (parsed != null) return parsed;
+      }
+    }
+    return null;
+  }
+
+  // ─── 原有启动资源准备 ───────────────────────────────────────
+
   Future<void> _prepareMobileResources() async {
-    if (!_useMobileSplash) {
-      return;
-    }
+    if (!_useMobileSplash) return;
 
-    await _setProgress(0.12, _hasCustomSplashImage ? '正在加载开屏图' : '正在加载图标资源');
-    if (!mounted) {
-      return;
-    }
+    await _setProgress(
+      0.12,
+      _hasCustomSplashImage ? '正在加载开屏图' : '正在加载图标资源',
+    );
+    if (!mounted) return;
 
-    // 网络开屏图提前预取，尽量在开屏动画期间就绪；失败/超时不阻塞启动。
     await _precacheNetworkSplashImage();
-
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
 
     await MobileStartupPreloadService.preloadForMobile(
       context,
       preloadAllAssets: mkwMobileSplashPreloadAllAssets,
       precacheImages: mkwMobileSplashPrecacheImages,
       onProgress: (progress) {
-        if (!mounted) {
-          return;
-        }
+        if (!mounted) return;
         final value = 0.12 + (progress.value * 0.16);
         setState(() {
           _progress = value.clamp(0.12, 0.28);
@@ -210,17 +675,9 @@ class _SplashPageState extends State<SplashPage> {
     await _setProgress(0.28, '资源加载完成');
   }
 
-  /// 预取网络开屏图到 Flutter 图片缓存，带超时兜底。
-  ///
-  /// 注意：`Image.network` 使用的是内存级 [ImageCache]，同一次启动内有效；
-  /// 冷启动首次仍会走网络。若需要跨启动磁盘缓存，见文件末尾说明。
   Future<void> _precacheNetworkSplashImage() async {
-    if (!_useNetworkSplashImage) {
-      return;
-    }
-    if (!mounted) {
-      return;
-    }
+    if (!_useNetworkSplashImage) return;
+    if (!mounted) return;
 
     final timeoutMillis = mkwMobileSplashNetworkTimeoutMillis > 0
         ? mkwMobileSplashNetworkTimeoutMillis
@@ -228,18 +685,20 @@ class _SplashPageState extends State<SplashPage> {
 
     try {
       await precacheImage(
-        NetworkImage(mkwMobileSplashImageUrl),
+        NetworkImage(
+          mkwMobileSplashImageUrl,
+          headers: _browserHeaders(
+            accept: _imageAcceptHeader(),
+            referer: _originFromUrl(mkwMobileSplashImageUrl),
+          ),
+        ),
         context,
       ).timeout(Duration(milliseconds: timeoutMillis));
-    } catch (_) {
-      // 预取失败不阻塞启动，UI 层会自动回退到本地图/默认背景。
-    }
+    } catch (_) {}
   }
 
   Future<void> _setProgress(double progress, String status) async {
-    if (!mounted) {
-      return;
-    }
+    if (!mounted) return;
     setState(() {
       _progress = progress.clamp(0.0, 1.0);
       _status = status;
@@ -247,20 +706,18 @@ class _SplashPageState extends State<SplashPage> {
     await Future<void>.delayed(const Duration(milliseconds: 45));
   }
 
-  /// 保证开屏总时长 ≥ 4 秒（含退场动画），若配置更大的最小值则以其为准。
   Future<void> _waitForMinimumSplashDuration(
     DateTime startedAt, {
     Duration beforeExit = Duration.zero,
   }) async {
-    if (!_useMobileSplash) {
-      return;
-    }
+    if (!_useMobileSplash) return;
 
     final configured = mkwMobileSplashMinMillis > 0
         ? Duration(milliseconds: mkwMobileSplashMinMillis)
         : Duration.zero;
-    final minimum =
-        configured > _minimumSplashDuration ? configured : _minimumSplashDuration;
+    final minimum = configured > _minimumSplashDuration
+        ? configured
+        : _minimumSplashDuration;
 
     final elapsed = DateTime.now().difference(startedAt);
     final remaining = minimum - beforeExit - elapsed;
@@ -270,8 +727,7 @@ class _SplashPageState extends State<SplashPage> {
   }
 
   Future<void> _setApiBaseUrl(String baseUrl) async {
-    final storageService = StorageService.instance;
-    await storageService.setCustomBaseUrl(baseUrl);
+    await StorageService.instance.setCustomBaseUrl(baseUrl);
   }
 
   String _friendlyStartupError(Object error) {
@@ -299,16 +755,395 @@ class _SplashPageState extends State<SplashPage> {
       );
     }
 
-    return _MobileSplashBody(
-      progress: _progress,
-      status: _status,
-      errorText: _errorText,
-      hasCustomSplashImage: _hasCustomSplashImage,
-      exiting: _exiting,
-      onRetry: _initApp,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _MobileSplashBody(
+          progress: _progress,
+          status: _status,
+          errorText: _errorText,
+          hasCustomSplashImage: _hasCustomSplashImage,
+          exiting: _exiting,
+          onRetry: _initApp,
+        ),
+        if (_adVisible && _adData != null)
+          _SplashAdOverlay(
+            key: ValueKey(
+              'ad-${_adData!.mediaType}-${_adData!.mediaUrl}-${_adData!.targetUrl}',
+            ),
+            ad: _adData!,
+            remainingSeconds: _adRemainingSeconds,
+            skippable: _adSkippable,
+            onMediaReady: _onAdMediaReady,
+            onMediaError: _onAdMediaError,
+            onVideoCompleted: _onAdVideoCompleted,
+            onSkip: _onSkipAdPressed,
+          ),
+      ],
     );
   }
 }
+
+// ═══════════════ 开屏广告数据与覆盖层 ═══════════════
+
+enum _SplashAdMediaType { image, video }
+
+class _SplashAdData {
+  final _SplashAdMediaType mediaType;
+  final String mediaUrl;
+  final String targetUrl;
+  final int skipAfterSeconds;
+  final int weight;
+
+  const _SplashAdData({
+    required this.mediaType,
+    required this.mediaUrl,
+    required this.targetUrl,
+    required this.skipAfterSeconds,
+    this.weight = 1,
+  });
+}
+
+class _SplashAdOverlay extends StatefulWidget {
+  const _SplashAdOverlay({
+    super.key,
+    required this.ad,
+    required this.remainingSeconds,
+    required this.skippable,
+    required this.onMediaReady,
+    required this.onMediaError,
+    required this.onVideoCompleted,
+    required this.onSkip,
+  });
+
+  final _SplashAdData ad;
+  final int remainingSeconds;
+  final bool skippable;
+  final VoidCallback onMediaReady;
+  final VoidCallback onMediaError;
+  final VoidCallback onVideoCompleted;
+  final VoidCallback onSkip;
+
+  @override
+  State<_SplashAdOverlay> createState() => _SplashAdOverlayState();
+}
+
+class _SplashAdOverlayState extends State<_SplashAdOverlay> {
+  Player? _player;
+  VideoController? _videoController;
+  StreamSubscription<bool>? _completedSub;
+  StreamSubscription<String>? _errorSub;
+  StreamSubscription<bool>? _playingSub;
+
+  bool _videoReady = false;
+  bool _mediaReadyNotified = false;
+  bool _mediaErrorNotified = false;
+  bool _videoCompletedNotified = false;
+  Timer? _loadTimeoutTimer;
+
+  bool get _hasTarget => widget.ad.targetUrl.trim().isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _setupMedia();
+  }
+
+  @override
+  void dispose() {
+    _loadTimeoutTimer?.cancel();
+    _disposeVideo();
+    super.dispose();
+  }
+
+  void _disposeVideo() {
+    _completedSub?.cancel();
+    _errorSub?.cancel();
+    _playingSub?.cancel();
+    _completedSub = null;
+    _errorSub = null;
+    _playingSub = null;
+
+    final player = _player;
+    _player = null;
+    _videoController = null;
+    if (player != null) {
+      player.dispose();
+    }
+    _videoReady = false;
+  }
+
+  void _setupMedia() {
+    _loadTimeoutTimer?.cancel();
+
+    final timeoutMillis = widget.ad.mediaType == _SplashAdMediaType.video
+        ? mkwMobileSplashAdVideoLoadTimeoutMillis
+        : mkwMobileSplashAdImageLoadTimeoutMillis;
+
+    if (timeoutMillis > 0) {
+      _loadTimeoutTimer = Timer(Duration(milliseconds: timeoutMillis), () {
+        _notifyMediaError();
+      });
+    }
+
+    if (widget.ad.mediaType == _SplashAdMediaType.video) {
+      _setupVideo();
+    }
+  }
+
+  void _setupVideo() {
+    final url = widget.ad.mediaUrl.trim();
+    if (url.isEmpty) {
+      _notifyMediaError();
+      return;
+    }
+
+    final player = Player();
+    _player = player;
+    _videoController = VideoController(player);
+
+    _completedSub = player.stream.completed.listen((completed) {
+      if (!mounted) return;
+      if (completed && !_videoCompletedNotified) {
+        _videoCompletedNotified = true;
+        widget.onVideoCompleted();
+      }
+    });
+
+    _errorSub = player.stream.error.listen((error) {
+      if (!mounted) return;
+      _notifyMediaError();
+    });
+
+    _playingSub = player.stream.playing.listen((playing) {
+      if (!mounted) return;
+      if (playing && !_videoReady) {
+        _loadTimeoutTimer?.cancel();
+        setState(() => _videoReady = true);
+        _notifyMediaReady();
+      }
+    });
+
+    player.setVolume(mkwMobileSplashAdVideoMuted ? 0 : 100);
+    player.open(
+      Media(
+        url,
+        httpHeaders: _browserHeaders(
+          accept: _videoAcceptHeader(),
+          referer: _originFromUrl(url),
+        ),
+      ),
+      play: true,
+    );
+  }
+
+  void _notifyMediaReady() {
+    if (!mounted || _mediaReadyNotified || _mediaErrorNotified) return;
+    _mediaReadyNotified = true;
+    _loadTimeoutTimer?.cancel();
+    widget.onMediaReady();
+  }
+
+  void _notifyMediaError() {
+    if (!mounted || _mediaErrorNotified) return;
+    _mediaErrorNotified = true;
+    _loadTimeoutTimer?.cancel();
+    widget.onMediaError();
+  }
+
+  Future<void> _handleTapAd() async {
+    final raw = widget.ad.targetUrl.trim();
+    if (raw.isEmpty) return;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _hasTarget ? _handleTapAd : null,
+            child: _buildMedia(),
+          ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: GestureDetector(
+                  onTap: widget.skippable ? widget.onSkip : null,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Text(
+                      widget.skippable
+                          ? '跳过'
+                          : '跳过 ${widget.remainingSeconds}s',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_hasTarget)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 44,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.touch_app_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        '点击跳转',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.4),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                '广告',
+                style: TextStyle(color: Colors.white70, fontSize: 10),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMedia() {
+    if (widget.ad.mediaType == _SplashAdMediaType.video) {
+      return _buildVideoLayer();
+    }
+    return _buildImageLayer();
+  }
+
+  Widget _buildImageLayer() {
+    return Image.network(
+      widget.ad.mediaUrl,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      gaplessPlayback: true,
+      headers: _browserHeaders(
+        accept: _imageAcceptHeader(),
+        referer: _originFromUrl(widget.ad.mediaUrl),
+      ),
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _notifyMediaReady();
+          });
+        }
+        return child;
+      },
+      loadingBuilder: (context, child, loadingProgress) {
+        if (loadingProgress == null) return child;
+        final total = loadingProgress.expectedTotalBytes;
+        final value = total != null && total > 0
+            ? loadingProgress.cumulativeBytesLoaded / total
+            : null;
+        return Center(
+          child: CircularProgressIndicator(
+            value: value,
+            strokeWidth: 2,
+            color: Colors.white,
+          ),
+        );
+      },
+      errorBuilder: (context, error, stackTrace) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _notifyMediaError();
+        });
+        return const Center(
+          child: Icon(
+            Icons.broken_image_outlined,
+            color: Colors.white54,
+            size: 48,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildVideoLayer() {
+    final controller = _videoController;
+    if (controller == null || !_videoReady) {
+      return const Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: Colors.white,
+        ),
+      );
+    }
+
+    return SizedBox.expand(
+      child: Video(
+        controller: controller,
+        fit: BoxFit.cover,
+        controls: NoVideoControls,
+      ),
+    );
+  }
+}
+
+// ═══════════════ 原有开屏主体 ═══════════════
 
 class _MobileSplashBody extends StatefulWidget {
   const _MobileSplashBody({
@@ -396,19 +1231,15 @@ class _MobileSplashBodyState extends State<_MobileSplashBody>
   }
 
   Widget _buildContent(BuildContext context) {
-    // 无论是否有自定义开屏图，UI 层完全一致：
-    // 背景层（自定义图或渐变） → 品牌动画层 → 遮罩 → 底部状态胶囊 + 签名。
     return Scaffold(
       backgroundColor: const Color(0xFF071126),
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (widget.hasCustomSplashImage)
-            const _CustomSplashImageLayer(),
+          if (widget.hasCustomSplashImage) const _CustomSplashImageLayer(),
           _AnimatedDefaultSplashLayer(
             entrance: _entranceController,
             pulse: _pulseController,
-            // 有自定义图时把背景交给图片层，动画层只叠加内容。
             showBackground: !widget.hasCustomSplashImage,
           ),
           const _SplashToneOverlay(),
@@ -449,7 +1280,6 @@ class _MobileSplashBodyState extends State<_MobileSplashBody>
   }
 }
 
-/// 开屏底部的工作室签名：细线 + 宽字距的小字，低调但有品牌感。
 class _StudioSignature extends StatelessWidget {
   const _StudioSignature();
 
@@ -482,11 +1312,6 @@ class _StudioSignature extends StatelessWidget {
   }
 }
 
-/// 品牌动画层：扩散圆环 + logo 弹性入场 + 标题/副标题错峰滑入 +
-/// 背景光晕呼吸 + logo 微光脉冲。
-///
-/// [showBackground] 为 true 时自己绘制渐变背景（无自定义图模式）；
-/// 为 false 时只渲染中心内容与圆环，背景由外层自定义图片负责。
 class _AnimatedDefaultSplashLayer extends StatelessWidget {
   const _AnimatedDefaultSplashLayer({
     required this.entrance,
@@ -619,9 +1444,7 @@ class _AnimatedDefaultSplashLayer extends StatelessWidget {
           ],
         );
 
-        if (!showBackground) {
-          return content;
-        }
+        if (!showBackground) return content;
 
         final bgSweep = _breathing(0.25);
         return DecoratedBox(
@@ -650,14 +1473,12 @@ class _AnimatedDefaultSplashLayer extends StatelessWidget {
     );
   }
 
-  /// 0~1 之间平滑呼吸的进度，基于 pulse 动画二次波峰，避免突兀跳动。
   double _breathing(double phase) {
     final t = (pulse.value + phase) % 1.0;
     return 0.5 - 0.5 * math.cos(t * 2 * math.pi);
   }
 }
 
-/// 背景扩散圆环，随时间从中心向外扩散并淡出。
 class _DecorativeRings extends StatelessWidget {
   const _DecorativeRings({required this.pulse});
 
@@ -707,7 +1528,6 @@ class _RingPainter extends CustomPainter {
   }
 }
 
-/// logo 背后的扩散光环，随 pulse 放大并淡出，形成呼吸涟漪效果。
 class _BreathingHalo extends StatelessWidget {
   const _BreathingHalo({required this.pulse});
 
@@ -741,10 +1561,6 @@ class _BreathingHalo extends StatelessWidget {
   }
 }
 
-/// 自定义开屏背景层。
-///
-/// 优先级：网络图 > 本地 asset > 默认渐变。
-/// 网络图加载中/失败时，底层回退背景始终可见，不会白屏。
 class _CustomSplashImageLayer extends StatelessWidget {
   const _CustomSplashImageLayer();
 
@@ -761,12 +1577,8 @@ class _CustomSplashImageLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (_useNetwork) {
-      return _buildNetworkWithFallback();
-    }
-    if (_hasLocal) {
-      return _buildLocalImage();
-    }
+    if (_useNetwork) return _buildNetworkWithFallback();
+    if (_hasLocal) return _buildLocalImage();
     return const _DefaultSplashLayer();
   }
 
@@ -786,12 +1598,7 @@ class _CustomSplashImageLayer extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // 底层回退：本地图或默认渐变，网络图未就绪时可见。
-        if (_hasLocal)
-          _buildLocalImage()
-        else
-          const _DefaultSplashLayer(),
-        // 顶层网络图：加载完成后淡入覆盖；失败时保持透明，露出底层回退。
+        if (_hasLocal) _buildLocalImage() else const _DefaultSplashLayer(),
         Image.network(
           mkwMobileSplashImageUrl,
           fit: _imageFit,
@@ -799,10 +1606,12 @@ class _CustomSplashImageLayer extends StatelessWidget {
           height: double.infinity,
           gaplessPlayback: true,
           filterQuality: FilterQuality.high,
+          headers: _browserHeaders(
+            accept: _imageAcceptHeader(),
+            referer: _originFromUrl(mkwMobileSplashImageUrl),
+          ),
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (wasSynchronouslyLoaded) {
-              return child;
-            }
+            if (wasSynchronouslyLoaded) return child;
             return AnimatedOpacity(
               opacity: frame == null ? 0 : 1,
               duration: const Duration(milliseconds: 320),
@@ -810,8 +1619,7 @@ class _CustomSplashImageLayer extends StatelessWidget {
               child: child,
             );
           },
-          errorBuilder: (context, error, stackTrace) =>
-              const SizedBox.shrink(),
+          errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
         ),
       ],
     );
@@ -989,7 +1797,6 @@ class _BottomStatusPill extends StatelessWidget {
   }
 }
 
-/// 平滑过渡的圆形进度环，避免进度数值跳变导致的视觉抖动。
 class _SmoothProgressRing extends StatelessWidget {
   const _SmoothProgressRing({required this.progress});
 
