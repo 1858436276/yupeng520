@@ -46,7 +46,9 @@ const bool mkwMobileSplashPrecacheImages = false;
 // ============================================================================
 //
 // 接口地址示例：https://你的域名/splash-ad.php
-// 接口返回：
+// 客户端会自动追加 ?platform=android 或 ?platform=ios 走平台分流。
+//
+// 接口返回（含大厂风格扩展字段，均为可选）：
 // {
 //   "code": 0,
 //   "message": "ok",
@@ -57,14 +59,15 @@ const bool mkwMobileSplashPrecacheImages = false;
 //       "image_url": "https://example.com/ad1.png",
 //       "target_url": "https://example.com/landing1",
 //       "skip_after": 5,
-//       "weight": 3
-//     },
-//     {
-//       "media_type": "video",
-//       "video_url": "https://example.com/ad2.mp4",
-//       "target_url": "https://example.com/landing2",
-//       "skip_after": 5,
-//       "weight": 2
+//       "weight": 3,
+//       "title": "限时特惠",
+//       "description": "点击查看详情",
+//       "brand_name": "腾讯视频",
+//       "brand_icon": "https://example.com/logo.png",
+//       "cta_text": "立即查看",
+//       "interactive_type": "flip",     // flip / shake / slide / click
+//       "card_image": "https://example.com/card.png",
+//       "corner_tag": "互动广告"
 //     }
 //   ]
 // }
@@ -77,6 +80,8 @@ const bool mkwMobileSplashPrecacheImages = false;
 const bool mkwMobileSplashAdEnabled = true;
 
 /// 远程广告接口地址。为空时使用下面的静态兜底配置。
+/// 部署时务必替换为真实地址，例如：
+/// https://你的域名/splash-ad.php
 const String mkwMobileSplashAdApiUrl = 'http://ntnt1.yupeng521.top/733/splash-ad.php';
 
 /// 静态兜底图片广告地址。
